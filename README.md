@@ -33,3 +33,7 @@ Student project developed as part of the Software Engineering course at ENSIA.
 ## Technologies
 
 To be updated once the team finalizes the technology stack.
+
+## Project Management
+
+- **Development Board:** [Nadeena Jira Board](https://ensia-team-gmxu4wnc.atlassian.net/jira/software/projects/KAN/boards/2?filter=&groupBy=team)
