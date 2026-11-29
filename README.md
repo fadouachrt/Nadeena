@@ -1,6 +1,6 @@
 # Nadeena — Club Management Platform
 
-Nadeena is a web-based platform designed to simplify the management and organization of student clubs.
+Nadeena is a multi-club management platform designed exclusively for university club management teams. It allows club administrators to manage the entire organization and department leaders to manage their respective departments. Regular club members are maintained in the system's roster but do not have login accounts or direct access to the platform.
 
 ## Project Overview
 
@@ -10,7 +10,7 @@ The platform provides tools to manage club members, departments, events, tasks, 
 
 - User authentication and role-based access
 - Club and department management
-- Member management and invitations
+- Member management
 - Event creation, approval, and tracking
 - Event task management
 - Income and expense tracking
@@ -20,7 +20,6 @@ The platform provides tools to manage club members, departments, events, tasks, 
 
 - **Admin:** Manages the club and has club-wide access.
 - **Department Leader:** Manages their department within the permissions assigned to their role.
-- **Regular Member:** Appears in the club roster without requiring a platform account.
 
 ## Project Status
 
@@ -32,7 +31,7 @@ Student project developed as part of the Software Engineering course at ENSIA.
 
 ## Technologies
 
-To be updated once the team finalizes the technology stack.
+React, FastApi, Supabase.
 
 ## Project Management
 
