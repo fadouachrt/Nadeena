@@ -17,20 +17,8 @@ router = APIRouter(prefix="/clubs/{club_id}/events", tags=["events"])
 PUBLIC_STATUSES = ["approved", "in_progress", "finished"]
 
 
-# ---------- placeholders: replace with the team's real ones ----------
-class CurrentUser(BaseModel):
-    account_id: UUID
-    club_id: UUID
-    role: str                      # "admin" | "department_leader"
-    department_id: Optional[UUID]  # from the linked roster_member
-
-
-def get_db() -> Client:
-    raise NotImplementedError("Use the Supabase client from P1-01")
-
-
-def get_current_user() -> CurrentUser:
-    raise NotImplementedError("Use the auth dependency from P4-03")
+# Re-exported on purpose: event_lifecycle.py and event_tasks.py import them from here
+from app.deps import CurrentUser, get_current_user, get_db  # noqa: E402,F401
 
 
 # ---------- schemas ----------
@@ -44,7 +32,7 @@ class EventSuggest(BaseModel):
 
     @model_validator(mode="after")
     def check_times(self):
-        if self.end_time < self.start_time:
+        if self.end_time <= self.start_time:
             raise ValueError("end_time must be after start_time")
         return self
 
@@ -67,6 +55,14 @@ def clean(event: dict, user: CurrentUser) -> dict:
     """Hide financial fields from users who are neither Admin nor organizing Leader."""
     if not can_see_finances(event, user):
         event = {k: v for k, v in event.items() if k != "requested_budget"}
+    return event
+
+
+def with_department(event: dict) -> dict:
+    """Turn the joined 'departments' object into department_name / department_color."""
+    dept = event.pop("departments", None) or {}
+    event["department_name"] = dept.get("name")
+    event["department_color"] = dept.get("calendar_color")
     return event
 
 
@@ -110,7 +106,7 @@ def list_events(
     check_club_access(club_id, user)
     q = (
         db.table("events")
-        .select("*")
+        .select("*, departments(name, calendar_color)")
         .eq("club_id", str(club_id))
         .lte("start_time", date_to.isoformat())    # overlaps the range
         .gte("end_time", date_from.isoformat())
@@ -122,7 +118,7 @@ def list_events(
             f"department_id.eq.{user.department_id},"
             f"status.in.({','.join(PUBLIC_STATUSES)})"
         )
-    return [clean(e, user) for e in q.execute().data]
+    return [with_department(clean(e, user)) for e in q.execute().data]
 
 
 @router.get("/{event_id}")

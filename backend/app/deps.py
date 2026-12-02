@@ -1,0 +1,63 @@
+import os
+from functools import lru_cache
+from typing import Optional
+from uuid import UUID
+
+from fastapi import Depends, Header, HTTPException
+from pydantic import BaseModel
+from supabase import Client, create_client
+
+
+class CurrentUser(BaseModel):
+    account_id: UUID
+    club_id: UUID
+    role: str                      # "admin" | "department_leader"
+    department_id: Optional[UUID]  # taken from the linked roster_member
+
+
+@lru_cache
+def get_db() -> Client:
+    return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+
+
+def get_current_user(
+    club_id: UUID,  # read from the URL: /clubs/{club_id}/...
+    authorization: str = Header(default=""),
+    db: Client = Depends(get_db),
+) -> CurrentUser:
+    if not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Missing token")
+    token = authorization[7:]
+    try:
+        auth_user_id = db.auth.get_user(token).user.id
+    except Exception:
+        raise HTTPException(401, "Invalid or expired token")
+
+    accounts = (
+        db.table("accounts")
+        .select("id, role")
+        .eq("user_id", str(auth_user_id))
+        .eq("club_id", str(club_id))
+        .execute()
+        .data
+    )
+    if not accounts:
+        raise HTTPException(403, "Not a member of this club")
+    account = accounts[0]
+
+    roster = (
+        db.table("roster_members")
+        .select("department_id")
+        .eq("account_id", account["id"])
+        .eq("club_id", str(club_id))
+        .execute()
+        .data
+    )
+    department_id = roster[0]["department_id"] if roster else None
+
+    return CurrentUser(
+        account_id=account["id"],
+        club_id=club_id,
+        role=account["role"],
+        department_id=department_id,
+    )
