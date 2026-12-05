@@ -1,0 +1,174 @@
+/*
+ * App shell layout: sidebar + top bar + main area.
+ * Wide screens (>= 56.25rem = 900px): the sidebar is always visible.
+ * Small screens: the sidebar is a drawer opened by the menu button in the top bar.
+ * Logical properties (inline-start/end) keep it correct for right-to-left pages.
+ */
+
+.app-layout {
+  min-height: 100dvh;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.app-skip-link {
+  position: absolute;
+  inset-inline-start: var(--ui-space-3);
+  inset-block-start: var(--ui-space-3);
+  z-index: calc(var(--ui-z-toast) + 1);
+  padding: var(--ui-space-2) var(--ui-space-4);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-primary);
+  color: var(--ui-primary-contrast);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-300%);
+}
+
+.app-skip-link:focus { transform: none; }
+
+/* ---------- Sidebar ---------- */
+
+.app-sidebar {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: var(--ui-z-sidebar);
+  display: flex;
+  flex-direction: column;
+  width: 16rem;
+  max-width: 85vw;
+  background: var(--ui-surface);
+  border-inline-end: 1px solid var(--ui-border);
+  /* Hidden drawer on small screens. visibility keeps hidden links out of the Tab order. */
+  transform: translateX(-100%);
+  visibility: hidden;
+  /* Closing: slide out first, then hide (the 0.2s delay on visibility). */
+  transition: transform 0.2s ease, visibility 0s linear 0.2s;
+}
+
+[dir="rtl"] .app-sidebar { transform: translateX(100%); }
+
+/* Opening: visible at once, so the first link can receive the focus. */
+.app-sidebar.is-open {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.2s ease, visibility 0s;
+}
+
+.app-sidebar__brand {
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  padding-inline: var(--ui-space-4);
+  border-block-end: 1px solid var(--ui-border);
+  font-size: var(--ui-text-lg);
+  font-weight: 700;
+}
+
+.app-sidebar__nav { flex: 1; overflow-y: auto; padding: var(--ui-space-3); }
+
+.app-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-sidebar__link {
+  display: block;
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-inline-start: 3px solid transparent;
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.app-sidebar__link:hover { background: var(--ui-surface-2); }
+
+.app-sidebar__link[aria-current="page"] {
+  background: var(--ui-surface-2);
+  border-inline-start-color: var(--ui-primary);
+  font-weight: 700;
+}
+
+.app-sidebar__empty { margin: 0; padding: var(--ui-space-3); color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+
+.app-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--ui-z-sidebar) - 1);
+  background: var(--ui-overlay);
+}
+
+/* ---------- Main column ---------- */
+
+.app-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
+}
+
+.app-topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--ui-z-topbar);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-height: 3.5rem;
+  padding-inline: var(--ui-space-4);
+  background: var(--ui-surface);
+  border-block-end: 1px solid var(--ui-border);
+}
+
+.app-topbar__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-topbar__end { display: flex; align-items: center; gap: var(--ui-space-3); }
+
+.app-topbar__role {
+  padding: 0.125rem var(--ui-space-3);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 999px;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app-content {
+  flex: 1;
+  min-width: 0;
+  padding: var(--ui-space-5);
+}
+
+.app-content:focus { outline: none; }
+
+/* ---------- Wide screens ---------- */
+
+@media (min-width: 56.25rem) {
+  .app-sidebar { transform: none; visibility: visible; }
+  .app-main { margin-inline-start: 16rem; }
+  .app-overlay,
+  .app-topbar__menu { display: none; }
+}
+
+@media (max-width: 37.5rem) {
+  .app-content { padding: var(--ui-space-4); }
+  .app-topbar { padding-inline: var(--ui-space-3); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar { transition: none; }
+}

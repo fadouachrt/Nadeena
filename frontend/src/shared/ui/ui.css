@@ -1,0 +1,11 @@
+/*
+ * Entry point of the UI kit styles. Import this file ONCE in the app
+ * (src/main.tsx). It loads the design tokens and every component stylesheet.
+ */
+@import "./styles/tokens.css";
+@import "./styles/button.css";
+@import "./styles/form.css";
+@import "./styles/table.css";
+@import "./styles/modal.css";
+@import "./styles/toast.css";
+@import "./styles/badge.css";
