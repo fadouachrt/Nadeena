@@ -1,4 +1,4 @@
-import type { EventStatus } from "../../shared/ui/statuses";
+import type { EventStatus, TaskStatus } from "../../shared/ui/statuses";
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -85,4 +85,79 @@ export function reviewEvent(
   action: "approve" | "reject",
 ): Promise<EventRow> {
   return request<EventRow>(`/clubs/${clubId}/events/${eventId}/${action}`, { method: "POST" });
+}
+
+// ---------- P2-07: event workspace and task board ----------
+
+/** One event as returned by GET /clubs/{club_id}/events/{event_id} (no department join). */
+export type EventDetail = Omit<EventRow, "department_name" | "department_color">;
+
+export interface TaskRow {
+  id: string;
+  club_id: string;
+  event_id: string;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  created_at: string;
+  /** Roster member ids assigned to the task. */
+  assignee_ids: string[];
+}
+
+export interface Member {
+  id: string;
+  full_name: string;
+}
+
+export function getEvent(clubId: string, eventId: string): Promise<EventDetail> {
+  return request<EventDetail>(`/clubs/${clubId}/events/${eventId}`);
+}
+
+export function listTasks(clubId: string, eventId: string): Promise<TaskRow[]> {
+  return request<TaskRow[]>(`/clubs/${clubId}/events/${eventId}/tasks`);
+}
+
+export async function createTask(
+  clubId: string,
+  eventId: string,
+  task: { title: string; description: string | null },
+): Promise<TaskRow> {
+  const created = await request<Omit<TaskRow, "assignee_ids">>(
+    `/clubs/${clubId}/events/${eventId}/tasks`,
+    { method: "POST", body: JSON.stringify(task) },
+  );
+  return { ...created, assignee_ids: [] };
+}
+
+export function assignMember(
+  clubId: string,
+  eventId: string,
+  taskId: string,
+  memberId: string,
+): Promise<unknown> {
+  return request<unknown>(`/clubs/${clubId}/events/${eventId}/tasks/${taskId}/assignees`, {
+    method: "POST",
+    body: JSON.stringify({ member_id: memberId }),
+  });
+}
+
+export function setTaskStatus(
+  clubId: string,
+  eventId: string,
+  taskId: string,
+  status: TaskStatus,
+): Promise<Omit<TaskRow, "assignee_ids">> {
+  return request<Omit<TaskRow, "assignee_ids">>(
+    `/clubs/${clubId}/events/${eventId}/tasks/${taskId}/status`,
+    { method: "PATCH", body: JSON.stringify({ status }) },
+  );
+}
+
+/**
+ * ASSUMPTION: Person 1's members list (P1-06) will be served at
+ * GET /clubs/{club_id}/members and return [{ id, full_name, ... }].
+ * Until it exists, the board still works but cannot assign members.
+ */
+export function listMembers(clubId: string): Promise<Member[]> {
+  return request<Member[]>(`/clubs/${clubId}/members`);
 }

@@ -69,7 +69,11 @@ export default function EventsListPage() {
   const showBudget = visible.some((e) => e.requested_budget !== undefined);
 
   const columns: TableColumn<EventRow>[] = [
-    { key: "title", header: "Title", cell: (e) => e.title },
+    {
+      key: "title",
+      header: "Title",
+      cell: (e) => <a href={`/${account.club_id}/events/${e.id}`}>{e.title}</a>,
+    },
     {
       key: "department",
       header: "Department",
