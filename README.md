@@ -36,3 +36,9 @@ React, FastApi, Supabase.
 ## Project Management
 
 - **Development Board:** [Nadeena Jira Board](https://ensia-team-gmxu4wnc.atlassian.net/jira/software/projects/KAN/boards/2?filter=&groupBy=team)
+
+## Development setup
+
+- [Backend, database, tests, and staging setup](docs/backend-setup.md)
+- Backend dependencies: `backend/requirements.txt` and `backend/requirements-dev.txt`
+- Clean local Supabase initialization: `supabase start` followed by `supabase db reset`

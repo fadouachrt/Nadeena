@@ -147,7 +147,9 @@ def list_tasks(
         .data
     )
     for t in tasks:
-        t["assignee_ids"] = [l["member_id"] for l in links if l["task_id"] == t["id"]]
+        t["assignee_ids"] = [
+            link["member_id"] for link in links if link["task_id"] == t["id"]
+        ]
     return tasks
 
 

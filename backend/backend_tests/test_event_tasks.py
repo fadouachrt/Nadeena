@@ -16,19 +16,20 @@ from app.routers.event_tasks import (
     load_event_for_management,
 )
 from app.routers.events import CurrentUser
+from backend_tests.helpers import make_admin, make_club, make_leader
 
-CLUB = uuid4()
-OTHER_CLUB = uuid4()
+CLUB = make_club().id
+OTHER_CLUB = make_club().id
 DEPT_A = uuid4()
 DEPT_B = uuid4()
 
 
 def admin():
-    return CurrentUser(account_id=uuid4(), club_id=CLUB, role="admin", department_id=None)
+    return make_admin(CLUB)
 
 
 def leader(dept):
-    return CurrentUser(account_id=uuid4(), club_id=CLUB, role="department_leader", department_id=dept)
+    return make_leader(CLUB, dept)
 
 
 # ---------- tiny fake of the Supabase client ----------
