@@ -2,7 +2,7 @@
  * Global base styles. The colours and fonts come from the design tokens in
  * shared/ui/styles/tokens.css (loaded by shared/ui/ui.css before this file).
  */
-
+@import "tailwindcss";
 *,
 *::before,
 *::after {
