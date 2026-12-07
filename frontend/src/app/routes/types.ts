@@ -31,6 +31,12 @@ export interface FeatureRoute {
   nav?: NavConfig;
   /** Title shown in the top bar. Default: the menu label. */
   title?: string;
+  /**
+   * How the page is drawn.
+   * - "app" (default): inside the sidebar + top bar shell.
+   * - "bare": full-screen, without the shell (for login and registration pages).
+   */
+  layout?: "app" | "bare";
   /** Temporary page owned by the shell; replaced by a real route with the same id or path. */
   placeholder?: boolean;
 }

@@ -65,6 +65,18 @@ function ShellContent({ account, routes, brand, topbarEnd, labels }: ShellConten
   const Page = match?.route.component;
   const title = match?.route.title ?? match?.route.nav?.label;
 
+  // "bare" pages (login, registration) fill the screen and skip the sidebar/top bar.
+  // They stay inside RouterProvider, so Link, useNavigate and useParams still work.
+  if (match?.route.layout === "bare" && Page) {
+    return (
+      <main id="main-content" tabIndex={-1}>
+        <Suspense fallback={<p role="status">Loading…</p>}>
+          <Page key={match.route.id} />
+        </Suspense>
+      </main>
+    );
+  }
+
   return (
     <AppLayout
       brand={brand}
