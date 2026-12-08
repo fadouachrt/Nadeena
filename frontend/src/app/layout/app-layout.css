@@ -1,0 +1,300 @@
+/*
+ * App shell layout, from the approved design (Atlas desktop and mobile frames).
+ *
+ * Wide screens (>= 56.25rem = 900px): sidebar 224px on the start side, top bar 76px,
+ *   page area with 32px padding.
+ * Small screens: no sidebar; a 60px header (logo + menu button), a bottom tab bar, and the
+ *   sidebar becomes a drawer from the end side, opened by the menu button or the "More" tab.
+ *
+ * Only --ui-* tokens are used (shared/ui/styles/tokens.css) and only logical properties
+ * (inline-start/end), so the layout already mirrors in right-to-left pages.
+ */
+
+.app-layout {
+  min-height: 100dvh;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.app-skip-link {
+  position: absolute;
+  inset-inline-start: var(--ui-space-3);
+  inset-block-start: var(--ui-space-3);
+  z-index: calc(var(--ui-z-toast) + 1);
+  padding: var(--ui-space-2) var(--ui-space-4);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-primary);
+  color: var(--ui-primary-contrast);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-300%);
+}
+
+.app-skip-link:focus { transform: none; }
+
+/* ---------- Brand (logo + name) ---------- */
+
+.app-brand { display: inline-flex; align-items: center; gap: var(--ui-space-3); }
+
+.app-brand__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.125rem;            /* 34px */
+  height: 2.125rem;
+  border-radius: 0.625rem;    /* 10px */
+  background: var(--ui-primary);
+  color: var(--ui-primary-contrast);
+}
+
+.app-brand__name { font-size: 1.375rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ui-text); }
+
+/* ---------- Sidebar (drawer on small screens) ---------- */
+
+.app-sidebar {
+  position: fixed;
+  inset-block: 0;
+  z-index: var(--ui-z-sidebar);
+  display: flex;
+  flex-direction: column;
+  width: 14rem;               /* 224px */
+  max-width: 85vw;
+  padding: 1.75rem 1.125rem var(--ui-space-4);
+  overflow-y: auto;
+  background: var(--ui-surface);
+  /* Small screens: a drawer that comes from the end side (the menu button is there). */
+  inset-inline-end: 0;
+  border-inline-start: 1px solid var(--ui-border);
+  transform: translateX(100%);
+  visibility: hidden;
+  /* Closing: slide out first, then hide (the 0.2s delay on visibility). */
+  transition: transform 0.2s ease, visibility 0s linear 0.2s;
+}
+
+[dir="rtl"] .app-sidebar { transform: translateX(-100%); }
+
+/* Opening: visible at once, so the first link can receive the focus. */
+.app-sidebar.is-open {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.2s ease, visibility 0s;
+}
+
+.app-sidebar__top { margin-block-end: 1.25rem; }
+
+.app-club-card {
+  margin-block-end: 1.125rem;
+  padding: var(--ui-space-3) 0.875rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-2);
+}
+
+.app-club-card__name { margin: 0; font-size: var(--ui-text-md); font-weight: 600; overflow-wrap: anywhere; }
+
+.app-sidebar__nav { flex: none; }
+
+.app-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-sidebar__link {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-height: 2.625rem;       /* 42px */
+  padding-inline: var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-md);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.app-sidebar__link:hover { background: var(--ui-surface-2); color: var(--ui-text); }
+
+.app-sidebar__link[aria-current="page"] {
+  background: var(--ui-primary-tint);
+  color: var(--ui-primary);
+  font-weight: 600;
+}
+
+.app-sidebar__link svg { flex: none; }
+
+.app-sidebar__empty { margin: 0; padding: var(--ui-space-3); color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+
+.app-access { margin-block: 2.5rem var(--ui-space-4); }
+
+.app-access__label {
+  margin: 0 0 var(--ui-space-2);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.app-access__note { margin: var(--ui-space-2) 0 0; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+
+.app-user {
+  margin-block-start: auto;   /* pinned to the bottom of the sidebar */
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  padding-block-start: var(--ui-space-4);
+  border-block-start: 1px solid var(--ui-border);
+}
+
+.app-user__text { min-width: 0; }
+.app-user__name { margin: 0; font-size: var(--ui-text-md); font-weight: 600; overflow-wrap: anywhere; }
+.app-user__subtitle { margin: 0; color: var(--ui-text-muted); font-size: var(--ui-text-sm); }
+
+.app-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ui-primary-tint);
+  color: var(--ui-primary);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.app-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--ui-z-sidebar) - 1);
+  background: var(--ui-overlay);
+}
+
+/* ---------- Main column ---------- */
+
+.app-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
+}
+
+.app-topbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: var(--ui-z-topbar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  min-height: 3.75rem;        /* 60px on small screens */
+  padding-inline: var(--ui-space-4);
+  background: var(--ui-surface);
+  border-block-end: 1px solid var(--ui-border);
+}
+
+.app-topbar__crumbs { display: none; }
+
+.app-topbar__crumbs ol {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-label);
+}
+
+.app-topbar__crumbs li { display: flex; align-items: center; gap: var(--ui-space-2); }
+
+.app-topbar__end { display: flex; align-items: center; gap: var(--ui-space-3); margin-inline-start: auto; }
+.app-topbar__avatar { display: none; }
+
+.app-content {
+  flex: 1;
+  min-width: 0;
+  padding: var(--ui-space-4) var(--ui-space-4) calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.app-content:focus { outline: none; }
+
+/* Page title and subtitle, as in the design (28px title, 14px muted text). */
+.app-page-title { margin: 0; font-size: var(--ui-text-xl); font-weight: 600; letter-spacing: -0.01em; }
+.app-page-subtitle { margin: var(--ui-space-2) 0 0; color: var(--ui-text-muted); font-size: var(--ui-text-md); }
+
+/* ---------- Bottom tab bar (small screens) ---------- */
+
+.app-bottom-nav {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: var(--ui-z-topbar);
+  padding-block-end: env(safe-area-inset-bottom, 0px);
+  background: var(--ui-surface);
+  border-block-start: 1px solid var(--ui-border);
+}
+
+.app-bottom-nav ul {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-bottom-nav li { flex: 1; min-width: 0; }
+
+.app-bottom-nav__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-1);
+  width: 100%;
+  min-height: 4rem;           /* 64px */
+  padding: var(--ui-space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-muted);
+  font: inherit;
+  font-size: var(--ui-text-sm);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.app-bottom-nav__item[aria-current="page"],
+.app-bottom-nav__item.is-current { color: var(--ui-primary); font-weight: 600; }
+
+/* ---------- Wide screens ---------- */
+
+@media (min-width: 56.25rem) {
+  .app-sidebar {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    border-inline-start: 0;
+    border-inline-end: 1px solid var(--ui-border);
+    transform: none;
+    visibility: visible;
+  }
+
+  /* Same specificity as the drawer rule for right-to-left pages, so it must be repeated here. */
+  [dir="rtl"] .app-sidebar { transform: none; }
+
+  .app-main { margin-inline-start: 14rem; }
+
+  .app-topbar { min-height: 4.75rem; padding-inline: var(--ui-space-6); }  /* 76px */
+  .app-topbar__brand,
+  .app-topbar__menu,
+  .app-overlay,
+  .app-bottom-nav { display: none; }
+  .app-topbar__crumbs { display: block; }
+  .app-topbar__avatar { display: inline-flex; }
+
+  .app-content { padding: var(--ui-space-6); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar { transition: none; }
+}
