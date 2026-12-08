@@ -1,0 +1,54 @@
+/* Layout used only by the UI kit demo page. */
+
+.ui-demo {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: var(--ui-space-5) var(--ui-space-4) var(--ui-space-6);
+}
+
+.ui-demo__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+}
+
+.ui-demo__title { margin: 0; font-size: 1.75rem; }
+.ui-demo__lead { margin: var(--ui-space-2) 0 0; color: var(--ui-text-muted); }
+
+.ui-demo__section {
+  margin-block-start: var(--ui-space-5);
+  padding: var(--ui-space-4);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+}
+
+.ui-demo__section h2 { margin: 0 0 var(--ui-space-3); font-size: var(--ui-text-lg); }
+.ui-demo__section h3 {
+  margin: var(--ui-space-4) 0 var(--ui-space-2);
+  font-size: var(--ui-text-sm);
+  color: var(--ui-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ui-demo__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-3);
+}
+
+.ui-demo__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--ui-space-4);
+}
+
+.ui-demo__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+}

@@ -1,0 +1,165 @@
+/*
+ * Design tokens of the Nadeena UI kit.
+ *
+ * Values come from the approved design ("UI kit · reusable primitives"):
+ *   colours  Indigo #5355D9 · Canvas #F6F7FB · Text #202536 · Success #218365 · Warning #AC701A · Danger #CC4B58
+ *   type     Inter · 28 page title / 20 section / 14 body / 12 metadata / 11 badge
+ *   shape    spacing 4/8/16/24/32 · controls 8px radius · cards 12px radius
+ *
+ * Every colour, size and radius used by the kit is a CSS variable defined here, so changing
+ * the look (or the theme) only means changing this file. Department colours are NOT tokens:
+ * they come from the database (departments.calendar_color) and are passed in by the pages.
+ *
+ * Light is the default. Dark is activated by <html data-theme="dark"> (see ../theme.ts).
+ * The dark palette is derived from the same hues (the design only shows the light theme).
+ *
+ * Text colours: the design's own muted/success/warning/danger text colours are slightly
+ * under the WCAG AA contrast of 4.5:1 on their tinted backgrounds. For TEXT we therefore use
+ * the "-text" tokens (a little darker, same hue). The exact design colours stay in use for
+ * fills, borders and icons.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --ui-bg: #f6f7fb;            /* "Canvas": page background */
+  --ui-surface: #ffffff;       /* cards, inputs, modals */
+  --ui-surface-2: #f6f7fb;     /* disabled fields, row hover */
+  --ui-border: #e7eaf1;
+  --ui-border-strong: #cfd5e2;
+  --ui-overlay: rgba(32, 37, 54, 0.45);
+
+  /* Text */
+  --ui-text: #202536;
+  --ui-text-muted: #62697a;    /* AA-safe version of the design's #737B8F */
+  --ui-text-subtle: #737b8f;   /* design muted colour: icons and disabled text only */
+
+  /* Primary (Indigo) */
+  --ui-primary: #5355d9;
+  --ui-primary-hover: #4749c2;
+  --ui-primary-contrast: #ffffff;
+  --ui-primary-tint: #efeffe;  /* active menu item, role badges */
+  --ui-focus: #5355d9;
+
+  /* Danger */
+  --ui-danger: #cc4b58;
+  --ui-danger-text: #bd4551;
+  --ui-danger-tint: #fdeef0;
+  --ui-danger-tint-hover: #fbe0e4;
+  --ui-danger-text-hover: #a63b47;   /* text on the hover tint (keeps 4.5:1) */
+
+  /* Success */
+  --ui-success: #218365;
+  --ui-success-text: #1f7e61;
+  --ui-success-tint: #eaf7f0;
+
+  /* Warning */
+  --ui-warning: #ac701a;
+  --ui-warning-text: #9c6517;
+  --ui-warning-tint: #fff5e3;
+
+  /* Disabled controls (design: light grey fill) */
+  --ui-disabled-bg: #e7eaf1;
+  --ui-disabled-text: #737b8f;
+
+  /* Badge tones (StatusBadge): background + text colour */
+  --ui-tone-neutral-bg: #f6f7fb;
+  --ui-tone-neutral-fg: #62697a;
+  --ui-tone-accent-bg: #efeffe;
+  --ui-tone-accent-fg: #5355d9;
+  --ui-tone-success-bg: #eaf7f0;
+  --ui-tone-success-fg: #1f7e61;
+  --ui-tone-warning-bg: #fff5e3;
+  --ui-tone-warning-fg: #9c6517;
+  --ui-tone-danger-bg: #fdeef0;
+  --ui-tone-danger-fg: #bd4551;
+
+  /* Typography */
+  --ui-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Naskh Arabic", sans-serif;
+  --ui-font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  --ui-text-xs: 0.6875rem;     /* 11px badge */
+  --ui-text-sm: 0.75rem;       /* 12px metadata, hints, errors */
+  --ui-text-label: 0.8125rem;  /* 13px field labels */
+  --ui-text-md: 0.875rem;      /* 14px body */
+  --ui-text-lg: 1.25rem;       /* 20px section title */
+  --ui-text-xl: 1.75rem;       /* 28px page title */
+
+  /* Spacing scale (design: 4 / 8 / 16 / 24 / 32, plus 12) */
+  --ui-space-1: 0.25rem;
+  --ui-space-2: 0.5rem;
+  --ui-space-3: 0.75rem;
+  --ui-space-4: 1rem;
+  --ui-space-5: 1.5rem;
+  --ui-space-6: 2rem;
+
+  /* Control heights */
+  --ui-control-sm: 2rem;       /* 32px */
+  --ui-control-md: 2.5rem;     /* 40px buttons */
+  --ui-control-lg: 3rem;       /* 48px large buttons */
+  --ui-input-height: 2.75rem;  /* 44px fields */
+
+  /* Shape and depth (controls 8px, cards 12px; the design uses borders, almost no shadow) */
+  --ui-radius-sm: 0.375rem;
+  --ui-radius-md: 0.5rem;
+  --ui-radius-lg: 0.75rem;
+  --ui-shadow-sm: 0 1px 2px rgba(32, 37, 54, 0.06);
+  --ui-shadow-lg: 0 8px 24px rgba(32, 37, 54, 0.14);
+
+  /* Layers */
+  --ui-z-sidebar: 40;
+  --ui-z-topbar: 30;
+  --ui-z-toast: 1000;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ui-bg: #141826;
+  --ui-surface: #1b2031;
+  --ui-surface-2: #232940;
+  --ui-border: #2e3550;
+  --ui-border-strong: #424b6b;
+  --ui-overlay: rgba(0, 0, 0, 0.65);
+
+  --ui-text: #e8eaf2;
+  --ui-text-muted: #a4abc0;
+  --ui-text-subtle: #8a92a8;
+
+  --ui-primary: #8587f0;
+  --ui-primary-hover: #9fa1f6;
+  --ui-primary-contrast: #14163a;
+  --ui-primary-tint: #25274a;
+  --ui-focus: #9fa1f6;
+
+  --ui-danger: #e8707b;
+  --ui-danger-text: #ff9ca4;
+  --ui-danger-tint: #3a1d26;
+  --ui-danger-tint-hover: #4a2530;
+  --ui-danger-text-hover: #ffb3b9;
+
+  --ui-success: #3db88f;
+  --ui-success-text: #6fd3ae;
+  --ui-success-tint: #153a2e;
+
+  --ui-warning: #d9953f;
+  --ui-warning-text: #f0b766;
+  --ui-warning-tint: #3d2d12;
+
+  --ui-disabled-bg: #2a3150;
+  --ui-disabled-text: #8a92a8;
+
+  --ui-tone-neutral-bg: #232940;
+  --ui-tone-neutral-fg: #a4abc0;
+  --ui-tone-accent-bg: #27294d;
+  --ui-tone-accent-fg: #b7b9ff;
+  --ui-tone-success-bg: #153a2e;
+  --ui-tone-success-fg: #6fd3ae;
+  --ui-tone-warning-bg: #3d2d12;
+  --ui-tone-warning-fg: #f0b766;
+  --ui-tone-danger-bg: #3a1d26;
+  --ui-tone-danger-fg: #ff9ca4;
+
+  --ui-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --ui-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.55);
+}

@@ -1,0 +1,21 @@
+/*
+ * StatusBadge — classes: ui-badge, ui-badge--{tone}
+ * Design: small rounded rectangle (not a pill), 11px semibold text, tinted background.
+ */
+
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1875rem var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.ui-badge--neutral { background: var(--ui-tone-neutral-bg); color: var(--ui-tone-neutral-fg); }
+.ui-badge--accent  { background: var(--ui-tone-accent-bg);  color: var(--ui-tone-accent-fg); }
+.ui-badge--success { background: var(--ui-tone-success-bg); color: var(--ui-tone-success-fg); }
+.ui-badge--warning { background: var(--ui-tone-warning-bg); color: var(--ui-tone-warning-fg); }
+.ui-badge--danger  { background: var(--ui-tone-danger-bg);  color: var(--ui-tone-danger-fg); }

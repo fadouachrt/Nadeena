@@ -1,0 +1,94 @@
+/*
+ * Table — classes: ui-table-wrap, ui-table, ui-table__*
+ * Design (members directory): white card with 12px radius, small uppercase muted column
+ * headers, rows separated by a 1px line, 14px cell text.
+ */
+
+.ui-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+}
+
+.ui-table-wrap:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ui-text-md);
+  color: var(--ui-text);
+}
+
+.ui-table__caption {
+  padding: var(--ui-space-4) var(--ui-space-5);
+  text-align: start;
+  font-size: var(--ui-text-md);
+  font-weight: 700;
+}
+
+.ui-table__caption--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ui-table th,
+.ui-table td {
+  padding: var(--ui-space-3) var(--ui-space-4);
+  text-align: start;
+  border-block-end: 1px solid var(--ui-border);
+  vertical-align: middle;
+}
+
+.ui-table thead th {
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ui-table tbody tr:last-child td { border-block-end: 0; }
+.ui-table tbody tr:hover { background: var(--ui-surface-2); }
+
+.ui-table__cell--center { text-align: center !important; }
+.ui-table__cell--end { text-align: end !important; }
+
+.ui-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.ui-table__sort:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+  border-radius: var(--ui-radius-sm);
+}
+
+.ui-table__sort-icon { font-size: 0.85em; opacity: 0.6; }
+.ui-table th[aria-sort="ascending"] .ui-table__sort-icon,
+.ui-table th[aria-sort="descending"] .ui-table__sort-icon { opacity: 1; color: var(--ui-primary); }
+
+.ui-table__message {
+  padding: var(--ui-space-6) var(--ui-space-4) !important;
+  text-align: center !important;
+  color: var(--ui-text-muted);
+}

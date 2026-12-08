@@ -1,0 +1,72 @@
+/*
+ * Toast — classes: ui-toast-viewport, ui-toast, ui-toast--{tone}
+ * Follows the design's "Notification" card: 12px radius, tinted background (indigo for
+ * information, red for errors), a round icon, a bold title and a smaller message.
+ * Success and warning tints are derived from the same palette.
+ */
+
+.ui-toast-viewport {
+  position: fixed;
+  inset-block-end: var(--ui-space-4);
+  inset-inline-end: var(--ui-space-4);
+  z-index: var(--ui-z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  width: min(24rem, 100% - 2rem);
+  pointer-events: none; /* only the toasts themselves are clickable */
+}
+
+.ui-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-lg);
+  pointer-events: auto;
+}
+
+.ui-toast--info    { background: var(--ui-primary-tint); border-color: var(--ui-primary-tint); }
+.ui-toast--success { background: var(--ui-success-tint); border-color: var(--ui-success-tint); }
+.ui-toast--warning { background: var(--ui-warning-tint); border-color: var(--ui-warning-tint); }
+.ui-toast--error   { background: var(--ui-danger-tint);  border-color: var(--ui-danger-tint); }
+
+.ui-toast__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: var(--ui-text-sm);
+  font-weight: 700;
+}
+
+.ui-toast--info .ui-toast__icon    { color: var(--ui-primary); }
+.ui-toast--success .ui-toast__icon { color: var(--ui-success-text); }
+.ui-toast--warning .ui-toast__icon { color: var(--ui-warning-text); }
+.ui-toast--error .ui-toast__icon   { color: var(--ui-danger-text); }
+
+.ui-toast__content { flex: 1; min-width: 0; font-size: var(--ui-text-md); }
+.ui-toast__title { margin: 0 0 var(--ui-space-1); font-weight: 700; }
+.ui-toast__message { margin: 0; overflow-wrap: anywhere; }
+
+.ui-toast__close {
+  flex: none;
+  padding: 0 var(--ui-space-1);
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ui-toast__close:hover { color: var(--ui-text); }
+.ui-toast__close:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }

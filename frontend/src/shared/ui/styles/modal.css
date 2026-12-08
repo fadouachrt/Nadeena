@@ -1,0 +1,62 @@
+/*
+ * Modal — built on the native <dialog> element. Classes: ui-modal, ui-modal__*
+ * No modal is drawn in the design: it is derived from the card style (12px radius, 1px
+ * border, 24px padding) and the type scale (20px title, 14px body).
+ */
+
+.ui-modal {
+  box-sizing: border-box;
+  width: min(100% - 2rem, var(--ui-modal-width, 32rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  box-shadow: var(--ui-shadow-lg);
+}
+
+.ui-modal::backdrop { background: var(--ui-overlay); }
+
+.ui-modal--sm { --ui-modal-width: 24rem; }
+.ui-modal--md { --ui-modal-width: 32rem; }
+.ui-modal--lg { --ui-modal-width: 48rem; }
+
+.ui-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Page behind the modal must not scroll */
+body:has(dialog.ui-modal[open]) { overflow: hidden; }
+
+.ui-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-5) var(--ui-space-5) var(--ui-space-3);
+}
+
+.ui-modal__title { margin: 0; font-size: var(--ui-text-lg); font-weight: 700; }
+
+.ui-modal__description {
+  margin: var(--ui-space-1) 0 0;
+  font-size: var(--ui-text-md);
+  color: var(--ui-text-muted);
+}
+
+.ui-modal__body {
+  padding: var(--ui-space-2) var(--ui-space-5) var(--ui-space-4);
+  overflow-y: auto;
+  font-size: var(--ui-text-md);
+}
+
+.ui-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-5) var(--ui-space-5);
+  border-block-start: 1px solid var(--ui-border);
+}

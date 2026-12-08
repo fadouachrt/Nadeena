@@ -1,0 +1,90 @@
+/*
+ * Input and Select — classes: ui-field, ui-field__*, ui-input, ui-select
+ * Design: 44px high, 1px light border, 8px radius, 2px indigo border when focused,
+ * red border + red message on error, light grey fill when disabled.
+ */
+
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+.ui-field__label {
+  font-size: var(--ui-text-label);
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.ui-field__required {
+  color: var(--ui-danger-text);
+  margin-inline-start: var(--ui-space-1);
+}
+
+.ui-field__hint,
+.ui-field__error {
+  margin: 0;
+  font-size: var(--ui-text-sm);
+}
+
+.ui-field__hint { color: var(--ui-text-muted); }
+.ui-field__error { color: var(--ui-danger-text); }
+
+.ui-input,
+.ui-select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--ui-input-height);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: var(--ui-text-md);
+}
+
+.ui-input::placeholder { color: var(--ui-text-muted); opacity: 1; }
+
+/* Focus: a 2px indigo border (1px border + 1px inner ring, so the layout does not move) */
+.ui-input:focus-visible,
+.ui-select:focus-visible {
+  outline: none;
+  border-color: var(--ui-focus);
+  box-shadow: 0 0 0 1px var(--ui-focus);
+}
+
+.ui-input[aria-invalid="true"],
+.ui-select[aria-invalid="true"] { border-color: var(--ui-danger); }
+
+.ui-input[aria-invalid="true"]:focus-visible,
+.ui-select[aria-invalid="true"]:focus-visible { box-shadow: 0 0 0 1px var(--ui-danger); }
+
+.ui-input:disabled,
+.ui-select:disabled {
+  background: var(--ui-surface-2);
+  cursor: not-allowed;
+}
+
+/* Select: native control + our own arrow (works in both text directions) */
+.ui-select-wrap { position: relative; }
+
+.ui-select {
+  appearance: none;
+  padding-inline-end: 2.25rem;
+  cursor: pointer;
+}
+
+.ui-select-wrap::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0.9rem;
+  top: 50%;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-inline-end: 2px solid var(--ui-text-muted);
+  border-block-end: 2px solid var(--ui-text-muted);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
