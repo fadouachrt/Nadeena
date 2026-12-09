@@ -1,35 +1,51 @@
 # Authentication — Backend
 
-The backend currently implements **registration only**: creating a new club and
-its first Admin account. Login, password reset, and invitations are not part of
-this scope yet.
+The backend implements **registration and login**. Registration creates a new
+club and its first Admin account. Login signs an existing manager in and returns
+their club account plus Supabase tokens. Password reset and invitations are not
+part of this scope yet.
 
 ## Where the code lives
 
-| Path                                 | Purpose                                       |
-| ------------------------------------ | --------------------------------------------- |
-| `backend/app/auth/schemas.py`        | Request/response models and password rules    |
-| `backend/app/auth/models.py`         | Domain model `CreatedClub`                    |
-| `backend/app/auth/errors.py`         | `AuthServiceError`                            |
-| `backend/app/auth/registration.py`   | `RegistrationService` business logic          |
-| `backend/app/auth/repository.py`     | `RegistrationRepository` — all Supabase calls |
-| `backend/app/routers/auth.py`        | HTTP endpoint (`/auth`)                       |
-| `backend/app/main.py`                | Mounts the auth router                        |
-| `backend/backend_tests/test_auth.py` | Registration tests                            |
+| Path                                      | Purpose                                          |
+| ----------------------------------------- | ------------------------------------------------ |
+| `backend/app/auth/schemas.py`             | Request/response models and password rules       |
+| `backend/app/auth/models.py`              | Domain models `CreatedClub` and `LoginResult`    |
+| `backend/app/auth/errors.py`              | `AuthServiceError`                               |
+| `backend/app/auth/service.py`             | `AuthService` with `register()` and `login()`     |
+| `backend/app/auth/repository.py`          | `RegistrationRepository` and `LoginRepository`   |
+| `backend/app/routers/auth.py`             | HTTP endpoints (`/auth`)                         |
+| `backend/app/main.py`                     | Mounts the auth router                           |
+| `backend/backend_tests/test_auth.py`      | Simple tests that need no database               |
+| `backend/backend_tests/test_auth_live.py` | Real local Supabase registration and login tests |
 
 ## Layers
 
 ```
-schemas -> RegistrationService -> RegistrationRepository -> Supabase
+schemas -> AuthService -> RegistrationRepository -> Supabase
+                       -> LoginRepository       -> Supabase
 ```
 
-- `RegistrationService` only orchestrates the registration steps.
-- `RegistrationRepository` hides the Supabase Auth admin API, the RPC call,
-  raw response data, and Supabase error mapping.
-- The router builds the repository and service; no Supabase code leaks into the
-  business layer.
+- `AuthService` only orchestrates business steps for both flows.
+- Repositories hide Supabase Auth calls, table/RPC calls, raw response data,
+  and Supabase error mapping.
+- The router builds the repositories and service; no Supabase code leaks into
+  the business layer.
 
-## Endpoint
+### Two Supabase clients
+
+`get_db()` returns the shared service-role client used for table operations.
+
+`get_auth_db()` returns a **separate** client used only for password sign-in.
+This matters because `sign_in_with_password(...)` stores the user session on the
+client and changes its `Authorization` header. Reusing the shared service-role
+client would make later database calls run as that user instead of the backend
+service role.
+
+`get_auth_db()` uses `SUPABASE_ANON_KEY` when configured and falls back to
+`SUPABASE_SERVICE_KEY` for compatibility.
+
+## Endpoints
 
 ### `POST /auth/register`
 
@@ -68,9 +84,51 @@ Success is `201 Created`:
 }
 ```
 
+### `POST /auth/login`
+
+Public endpoint: no token is required. It validates the email and password with
+Supabase Auth, then loads the user's single club account.
+
+Request body:
+
+```json
+{
+  "email": "ines@university.edu",
+  "password": "StrongPass1!"
+}
+```
+
+Success is `200 OK`:
+
+```json
+{
+  "user_id": "…",
+  "account_id": "…",
+  "club_id": "…",
+  "role": "admin",
+  "position": "president",
+  "department_id": null,
+  "full_name": "Ines Berrada",
+  "email": "ines@university.edu",
+  "session": {
+    "access_token": "…",
+    "refresh_token": "…",
+    "token_type": "bearer",
+    "expires_in": 3600,
+    "expires_at": 1780000000
+  }
+}
+```
+
+Login currently assumes one club account per user:
+
+- exactly one account: login succeeds;
+- no account: `403`;
+- more than one account: `409` until club selection is supported.
+
 ## How registration works
 
-`RegistrationService.register()` does two things through the repository:
+`AuthService.register()` does two things through the registration repository:
 
 1. `create_auth_user(...)` creates the credential in Supabase Auth.
 2. `create_club_admin(...)` calls the database function
@@ -80,7 +138,19 @@ Success is `201 Created`:
 If step 2 fails, the service calls `delete_auth_user(...)`, so a failed
 registration does not leave an orphan login.
 
+## How login works
+
+`AuthService.login()` calls `LoginRepository.authenticate(...)`, which:
+
+1. signs in with Supabase Auth on the isolated auth client;
+2. loads the matching `accounts` row;
+3. loads `users.full_name`;
+4. loads `roster_members.department_id` for that account;
+5. returns a typed `LoginResult`.
+
 ## Errors
+
+Registration:
 
 | Status | When                                                              |
 | ------ | ----------------------------------------------------------------- |
@@ -89,15 +159,45 @@ registration does not leave an orphan login.
 | `422`  | Request body is invalid (email, password, position, empty fields) |
 | `500`  | The club/account database step failed (auth user is rolled back)  |
 
+Login:
+
+| Status | When                                              |
+| ------ | ------------------------------------------------- |
+| `401`  | Email/password are invalid                        |
+| `403`  | The email is not confirmed or has no club account |
+| `409`  | The user belongs to more than one club account    |
+| `422`  | Request body is invalid (email or empty password) |
+| `500`  | The account/profile database lookup failed        |
+
 ## Running the tests
 
-From `backend/`:
+Simple tests need no database or environment variables:
 
 ```bash
+cd backend
+python -m pytest -q backend_tests/test_auth.py
+```
+
+Real local Supabase tests are skipped unless `SUPABASE_URL` points at localhost.
+
+```bash
+supabase start
+supabase db reset
+supabase status -o env
+```
+
+Copy the `API_URL`, `SERVICE_ROLE_KEY`, and `ANON_KEY` values into the backend
+environment:
+
+```bash
+export SUPABASE_URL=http://127.0.0.1:54321
+export SUPABASE_SERVICE_KEY="<SERVICE_ROLE_KEY>"
+export SUPABASE_ANON_KEY="<ANON_KEY>"
+cd backend
 python -m pytest -q
 ```
 
-The auth tests use a fake repository for the service and a fake Supabase client
-for the repository, so no real project or network connection is needed. They
-cover success, duplicate email, rollback, request validation, raw response
-mapping, and the mounted `/auth/register` route.
+The live tests create a real admin through `AuthService.register()`, log in
+through the HTTP endpoint with `AuthService`/`LoginRepository`, verify invalid
+credentials and users without club accounts, and then delete the test club and
+auth user. They never run against a non-local Supabase URL.
