@@ -20,6 +20,18 @@ def get_db() -> Client:
     return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
 
 
+@lru_cache
+def get_auth_db() -> Client:
+    """Client used only for password sign-in.
+
+    Signing in saves a user session on the client and changes its Authorization
+    header. Keeping a separate client prevents that session from affecting the
+    shared service-role client returned by `get_db`.
+    """
+    key = os.environ.get("SUPABASE_ANON_KEY", os.environ["SUPABASE_SERVICE_KEY"])
+    return create_client(os.environ["SUPABASE_URL"], key)
+
+
 def get_current_user(
     club_id: UUID,  # read from the URL: /clubs/{club_id}/...
     authorization: str = Header(default=""),

@@ -6,8 +6,19 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.auth.account_context import Role
+
 # Same choices as the `club_position` enum that an Admin may hold.
 AdminPosition = Literal["president", "vice_president", "general_secretary"]
+
+# Every position stored in `accounts.position` for a logged-in manager.
+ClubPosition = Literal[
+    "president",
+    "vice_president",
+    "general_secretary",
+    "department_leader",
+    "co_manager",
+]
 
 # Basic email shape check; Supabase Auth performs the final validation.
 EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
@@ -58,3 +69,38 @@ class RegisterResponse(BaseModel):
     position: AdminPosition
     email: str
     full_name: str
+
+
+class LoginRequest(BaseModel):
+    """Public body of POST /auth/login.
+
+    Example:
+        LoginRequest(email="ines@university.edu", password="StrongPass1!")
+    """
+
+    email: str = Field(min_length=3, max_length=255, pattern=EMAIL_PATTERN)
+    password: str = Field(min_length=1, max_length=72)
+
+
+class AuthSession(BaseModel):
+    """Supabase tokens the browser needs to keep the user signed in."""
+
+    access_token: str
+    refresh_token: str
+    token_type: str
+    expires_in: int
+    expires_at: int | None
+
+
+class LoginResponse(BaseModel):
+    """Account details and tokens returned after a successful login."""
+
+    user_id: UUID
+    account_id: UUID
+    club_id: UUID
+    role: Role
+    position: ClubPosition
+    department_id: UUID | None
+    full_name: str
+    email: str
+    session: AuthSession
