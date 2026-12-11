@@ -1,7 +1,8 @@
-"""Supabase access for authentication (register + login).
+"""Supabase access for authentication (register, login, password reset).
 
-A single repository handles both creating new club admins and signing
-in existing managers. The service layer only sees typed results.
+A single repository handles club admin creation, password sign-in, and the
+Supabase Auth calls used by password recovery. The service layer only sees
+typed results and business errors.
 """
 
 from contextlib import suppress
@@ -17,17 +18,24 @@ from app.auth.schemas import ClubPosition, RegisterRequest
 
 
 class AuthRepository:
-    """Handle both registration and login via Supabase.
+    """Handle authentication flows via Supabase.
 
     Example:
-        repository = AuthRepository(db)
-        result = repository.register("ines@university.edu", "StrongPass1!", payload)
-        result = repository.login("ines@university.edu", "StrongPass1!")
+        repository = AuthRepository(db, auth_db)
+        repository.register("ines@university.edu", "StrongPass1!", payload)
+        repository.login("ines@university.edu", "StrongPass1!")
+        repository.send_password_reset_email("ines@university.edu", redirect_url)
+        repository.reset_password(access_token, "NewStrongPass1!")
     """
 
-    def __init__(self, db: Client) -> None:
-        """Use the existing Supabase client (service role key)."""
+    def __init__(self, db: Client, auth_db: Client | None = None) -> None:
+        """Use the service client for data and the auth client for recovery.
+
+        `auth_db` is optional so existing tests and callers can keep building
+        the repository with one client. When omitted, both roles use `db`.
+        """
         self.db = db
+        self.auth_db = auth_db or db
 
     def create_auth_user(self, email: str, password: str) -> str:
         """Create the Supabase Auth credential and return its user ID."""
@@ -79,6 +87,50 @@ class AuthRepository:
         """Delete the auth credential when club creation failed (best-effort)."""
         with suppress(Exception):
             self.db.auth.admin.delete_user(user_id)
+
+    def send_password_reset_email(self, email: str, redirect_to: str) -> None:
+        """Ask Supabase Auth to email a password recovery link.
+
+        The response deliberately stays generic: the caller must not learn
+        whether the email belongs to an account.
+        """
+        try:
+            self.auth_db.auth.reset_password_for_email(
+                email,
+                {"redirect_to": redirect_to},
+            )
+        except Exception as exc:
+            if getattr(exc, "code", None) in {"user_not_found"}:
+                return
+            if getattr(exc, "status", None) == 429:
+                raise AuthServiceError(
+                    429, "Too many reset requests. Try again later."
+                ) from exc
+            raise AuthServiceError(500, "Could not send the reset email") from exc
+
+    def reset_password(self, access_token: str, new_password: str) -> None:
+        """Validate a recovery access token and set the new password.
+
+        Supabase issues the token when the user opens the recovery link. The
+        admin update is safe here because the token already proves ownership of
+        the email address.
+        """
+        try:
+            response = self.db.auth.get_user(access_token)
+        except Exception as exc:
+            raise AuthServiceError(400, "Reset link is invalid or has expired") from exc
+
+        user = response.user if response is not None else None
+        if user is None:
+            raise AuthServiceError(400, "Reset link is invalid or has expired")
+
+        try:
+            self.db.auth.admin.update_user_by_id(
+                str(user.id),
+                {"password": new_password},
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not update the password") from exc
 
     def authenticate(self, email: str, password: str) -> LoginResult:
         """Validate the password, then load the user's club account details."""

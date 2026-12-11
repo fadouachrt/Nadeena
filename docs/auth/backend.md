@@ -1,49 +1,54 @@
 # Authentication — Backend
 
-The backend implements **registration and login**. Registration creates a new
-club and its first Admin account. Login signs an existing manager in and returns
-their club account plus Supabase tokens. Password reset and invitations are not
-part of this scope yet.
+The backend implements **registration, login, and password recovery**.
+Registration creates a new club and its first Admin account. Login signs an
+existing manager in and returns their club account plus Supabase tokens.
+Password recovery emails a Supabase reset link and applies the new password after
+the recovery token is validated. Invitations are not part of this scope yet.
 
 ## Where the code lives
 
-| Path                                      | Purpose                                          |
-| ----------------------------------------- | ------------------------------------------------ |
-| `backend/app/auth/schemas.py`             | Request/response models and password rules       |
-| `backend/app/auth/models.py`              | Domain models `CreatedClub` and `LoginResult`    |
-| `backend/app/auth/errors.py`              | `AuthServiceError`                               |
-| `backend/app/auth/service.py`             | `AuthService` with `register()` and `login()`     |
-| `backend/app/auth/repository.py`          | `RegistrationRepository` and `LoginRepository`   |
-| `backend/app/routers/auth.py`             | HTTP endpoints (`/auth`)                         |
-| `backend/app/main.py`                     | Mounts the auth router                           |
-| `backend/backend_tests/test_auth.py`      | Simple tests that need no database               |
-| `backend/backend_tests/test_auth_live.py` | Real local Supabase registration and login tests |
+| Path                                      | Purpose                                              |
+| ----------------------------------------- | ---------------------------------------------------- |
+| `backend/app/auth/schemas.py`             | Request/response models and password rules           |
+| `backend/app/auth/models.py`              | Domain models `CreatedClub` and `LoginResult`        |
+| `backend/app/auth/errors.py`              | `AuthServiceError`                                   |
+| `backend/app/auth/service.py`             | `AuthService` business methods                       |
+| `backend/app/auth/repository.py`          | `AuthRepository` Supabase calls                      |
+| `backend/app/routers/auth.py`             | HTTP endpoints (`/auth`)                             |
+| `backend/app/main.py`                     | Mounts the auth router                               |
+| `backend/backend_tests/test_auth.py`      | Simple tests that need no database                   |
+| `backend/backend_tests/test_auth_live.py` | Real local Supabase registration, login, reset tests |
 
 ## Layers
 
 ```
-schemas -> AuthService -> RegistrationRepository -> Supabase
-                       -> LoginRepository       -> Supabase
+schemas -> AuthService -> AuthRepository -> Supabase
 ```
 
-- `AuthService` only orchestrates business steps for both flows.
-- Repositories hide Supabase Auth calls, table/RPC calls, raw response data,
-  and Supabase error mapping.
-- The router builds the repositories and service; no Supabase code leaks into
-  the business layer.
+- `AuthService` only orchestrates business steps.
+- `AuthRepository` hides Supabase Auth calls, table/RPC calls, raw response
+  data, and Supabase error mapping.
+- The router builds the repository and service; no Supabase code leaks into the
+  business layer.
 
 ### Two Supabase clients
 
-`get_db()` returns the shared service-role client used for table operations.
+`get_db()` returns the shared service-role client used for table operations,
+token validation, and the admin password update.
 
-`get_auth_db()` returns a **separate** client used only for password sign-in.
-This matters because `sign_in_with_password(...)` stores the user session on the
-client and changes its `Authorization` header. Reusing the shared service-role
-client would make later database calls run as that user instead of the backend
-service role.
+`get_auth_db()` returns a **separate** client used for actions that start from
+the public auth API, such as password reset emails. This keeps any auth-client
+session state away from the shared service-role client.
 
 `get_auth_db()` uses `SUPABASE_ANON_KEY` when configured and falls back to
 `SUPABASE_SERVICE_KEY` for compatibility.
+
+### Password reset redirect
+
+`FRONTEND_URL` (default `http://localhost:5173`) is used to build the Supabase
+`redirect_to` value: `${FRONTEND_URL}/reset-password`. Supabase must allow that
+URL in the project's auth redirect settings.
 
 ## Endpoints
 
@@ -126,6 +131,53 @@ Login currently assumes one club account per user:
 - no account: `403`;
 - more than one account: `409` until club selection is supported.
 
+### `POST /auth/forgot-password`
+
+Public endpoint: no token is required. It asks Supabase Auth to email a recovery
+link. The response is always generic, so callers cannot discover which emails are
+registered.
+
+Request body:
+
+```json
+{
+  "email": "ines@university.edu"
+}
+```
+
+Success is `200 OK`:
+
+```json
+{
+  "message": "If an account exists for this email, a reset link has been sent."
+}
+```
+
+### `POST /auth/reset-password`
+
+Public endpoint: no token header is required. The body carries the access token
+from the Supabase recovery link and the new password.
+
+Request body:
+
+```json
+{
+  "access_token": "eyJhbGciOi…",
+  "password": "NewStrongPass1!"
+}
+```
+
+The password follows the same rules as registration: at least 8 characters, one
+uppercase letter, one number, and one symbol.
+
+Success is `200 OK`:
+
+```json
+{
+  "message": "Password updated."
+}
+```
+
 ## How registration works
 
 `AuthService.register()` does two things through the registration repository:
@@ -148,6 +200,22 @@ registration does not leave an orphan login.
 4. loads `roster_members.department_id` for that account;
 5. returns a typed `LoginResult`.
 
+## How password recovery works
+
+`AuthService.forgot_password()` calls
+`AuthRepository.send_password_reset_email(...)`, which invokes Supabase Auth with
+`redirect_to = ${FRONTEND_URL}/reset-password`. Supabase sends the email and, when
+the user opens the link, redirects to the frontend with an access token.
+
+`AuthService.reset_password()` then calls
+`AuthRepository.reset_password(access_token, password)`, which:
+
+1. validates the access token with `db.auth.get_user(access_token)`;
+2. updates the password with `db.auth.admin.update_user_by_id(user.id, ...)`.
+
+The token is short-lived and only proves ownership of the email address; no
+custom reset token is stored by the backend.
+
 ## Errors
 
 Registration:
@@ -168,6 +236,15 @@ Login:
 | `409`  | The user belongs to more than one club account    |
 | `422`  | Request body is invalid (email or empty password) |
 | `500`  | The account/profile database lookup failed        |
+
+Password recovery:
+
+| Status | When                                                     |
+| ------ | -------------------------------------------------------- |
+| `400`  | The reset access token is invalid or has expired         |
+| `422`  | Invalid email or weak new password                       |
+| `429`  | Supabase Auth rate-limited the reset request             |
+| `500`  | Supabase could not send the email or update the password |
 
 ## Running the tests
 
@@ -198,6 +275,7 @@ python -m pytest -q
 ```
 
 The live tests create a real admin through `AuthService.register()`, log in
-through the HTTP endpoint with `AuthService`/`LoginRepository`, verify invalid
-credentials and users without club accounts, and then delete the test club and
-auth user. They never run against a non-local Supabase URL.
+through the HTTP endpoint with `AuthService`/`AuthRepository`, verify invalid
+credentials and users without club accounts, reset a password with a real access
+token, verify invalid reset tokens, and then delete the test club and auth user.
+They never run against a non-local Supabase URL.

@@ -1,4 +1,4 @@
-"""Authentication business logic: register clubs and log managers in.
+"""Authentication business logic: register, login, and password recovery.
 
 Each method delegates Supabase work to a single repository. Registration has two
 steps that cannot share a database transaction across services:
@@ -9,6 +9,8 @@ steps that cannot share a database transaction across services:
 
 If step 2 fails, step 1 is rolled back so no auth user is left without a club.
 Login validates the password, then loads the user's single club account.
+Password recovery asks Supabase to email a link and then updates the password
+after the recovery token is validated.
 """
 
 from app.auth.errors import AuthServiceError
@@ -23,12 +25,14 @@ from app.auth.schemas import (
 
 
 class AuthService:
-    """Register new clubs and log existing managers in.
+    """Register clubs, log managers in, and recover passwords.
 
     Example:
         service = AuthService(auth_repository)
         service.register(RegisterRequest(...))
         service.login(LoginRequest(...))
+        service.forgot_password("ines@university.edu", redirect_url)
+        service.reset_password(access_token, "NewStrongPass1!")
     """
 
     def __init__(
@@ -80,5 +84,17 @@ class AuthService:
             ),
         )
 
+    def forgot_password(self, email: str, redirect_to: str) -> None:
+        """Ask Supabase to send the recovery link.
 
-__all__ = ["AuthServiceError", "AuthService"]
+        The caller should always return a generic success message so the
+        endpoint does not reveal whether the email is registered.
+        """
+        self.auth_repository.send_password_reset_email(email, redirect_to)
+
+    def reset_password(self, access_token: str, new_password: str) -> None:
+        """Validate the recovery token and replace the user's password."""
+        self.auth_repository.reset_password(access_token, new_password)
+
+
+__all__ = ["AuthService", "AuthServiceError"]

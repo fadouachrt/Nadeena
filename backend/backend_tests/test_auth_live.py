@@ -1,4 +1,4 @@
-"""Real local Supabase tests for registration and login.
+"""Real local Supabase tests for registration, login, and password reset.
 
 Start local Supabase first:
 
@@ -19,6 +19,7 @@ import pytest
 from fastapi import HTTPException
 from supabase import Client, create_client
 
+from app.auth.errors import AuthServiceError
 from app.auth.repository import AuthRepository
 from app.auth.schemas import LoginRequest, RegisterRequest, RegisterResponse
 from app.auth.service import AuthService
@@ -70,8 +71,8 @@ def _unique_name(prefix: str) -> str:
 
 
 def _auth_service(live_supabase: LiveSupabase) -> AuthService:
-    """Build the real service with a single repository."""
-    return AuthService(AuthRepository(live_supabase.service))
+    """Build the real service with the data client and the isolated auth client."""
+    return AuthService(AuthRepository(live_supabase.service, live_supabase.auth))
 
 
 @pytest.fixture
@@ -197,3 +198,49 @@ def test_registration_created_a_confirmed_auth_user(
 
     assert response.user.email == registered_admin.request.email
     assert response.user.email_confirmed_at is not None
+
+
+def test_reset_password_updates_the_credentials(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+    auth_response = live_supabase.auth.auth.sign_in_with_password(
+        {
+            "email": registered_admin.request.email,
+            "password": TEST_PASSWORD,
+        }
+    )
+    session = auth_response.session
+    assert session is not None
+
+    new_password = "NewStrongPass2@"
+    service.reset_password(session.access_token, new_password)
+
+    result = login_endpoint(
+        LoginRequest(
+            email=registered_admin.request.email,
+            password=new_password,
+        ),
+        service,
+    )
+
+    assert result.user_id == registered_admin.response.user_id
+    assert result.email == registered_admin.request.email
+
+
+def test_reset_password_rejects_an_invalid_token(live_supabase: LiveSupabase) -> None:
+    service = _auth_service(live_supabase)
+
+    with pytest.raises(AuthServiceError) as error:
+        service.reset_password("not-a-real-recovery-token", "NewStrongPass2@")
+
+    assert error.value.status_code == 400
+
+
+def test_forgot_password_does_not_reveal_an_unknown_email(
+    live_supabase: LiveSupabase,
+) -> None:
+    service = _auth_service(live_supabase)
+
+    service.forgot_password(_unique_email(), "http://localhost:5173/reset-password")
