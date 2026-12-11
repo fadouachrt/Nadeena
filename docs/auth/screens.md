@@ -4,10 +4,11 @@ The `frontend/src/features/auth` feature contains the public authentication
 screens: **Sign in**, **Create account**, and **Password recovery**. The pages
 follow the designs in `docs/auth/Desktop · *.png` / `.pdf`.
 
-The feature is currently **UI-only**. It has real routing, real form state and
-real navigation between the screens, but it does **not** call an API, create a
-session, send email, or protect routes yet. The controllers deliberately log
-their actions so the screens can be tested before the backend is connected.
+Registration is connected to the backend: the Create account screen validates
+the form, calls `POST /auth/register`, and redirects to sign in after success.
+Login and password recovery are still UI-only: they do not create a session,
+send email, or protect routes yet. Their controllers still log temporary
+actions.
 
 - [Quick start](#quick-start)
 - [At a glance](#at-a-glance)
@@ -45,6 +46,13 @@ Then open:
 | Create account    | <http://localhost:5173/register>        |
 | Password recovery | <http://localhost:5173/forgot-password> |
 
+Registration needs the backend and local Supabase running. Start the backend
+from `backend/` with:
+
+```bash
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
 The production build also checks TypeScript:
 
 ```bash
@@ -53,7 +61,7 @@ npm run build
 ```
 
 There is no test suite for this feature yet. Verification is done with the
-build and the browser console logs described in
+build and the manual checks described in
 [Verifying the feature](#verifying-the-feature).
 
 ## At a glance
@@ -73,11 +81,12 @@ in the sidebar, and they are not protected by a route guard.
 frontend/src/features/auth/
 ├── routes.tsx                          route registration for the feature
 ├── accountContext.ts                   role/account types + P1 stub (not used by these screens yet)
+├── api.ts                              HTTP calls and types for the auth backend
 ├── components/
 │   └── AuthBanner.tsx                  shared left-side brand panel
 ├── controllers/
 │   ├── useLoginController.ts           login state, actions, temporary logs
-│   ├── useRegisterController.ts        registration state, actions, temporary logs
+│   ├── useRegisterController.ts        registration validation, API call, redirect
 │   └── usePasswordRecoveryController.ts
 │                                       recovery form/sent state + resend countdown
 ├── pages/
@@ -206,8 +215,9 @@ The `use*Controller.ts` hooks own:
 - validation errors;
 - the submitting flag;
 - status/countdown state where needed;
+- API calls;
 - navigation;
-- temporary `console.log` calls.
+- temporary `console.log` calls (login and recovery only).
 
 They are plain React hooks. Replacing a temporary action with a real API call
 does not require changing the view.
@@ -264,8 +274,8 @@ view calls onSubmit()
         ↓
 controller handleSubmit runs
         ↓
-temporary: console.log(...)
-future: validate, call API, set errors/isSubmitting, navigate
+registration: validate, call API, set errors/isSubmitting, navigate
+login/recovery (temporary): console.log(...)
 ```
 
 All forms use `noValidate` and call `preventDefault()`. Native HTML validation
@@ -421,25 +431,35 @@ design:
    - `password` — required password input.
    - `confirmPassword` — required password input.
    - A password checklist: “8+ characters”, “Uppercase letter”, “Number”,
-     “Symbol”. This is **informational only**; it does not validate as the
-     user types.
+     “Symbol”. The rules are enforced on submit; there is no live validation
+     while typing.
 3. **Terms**
    - `acceptedTerms` checkbox.
-   - The view supports an `errors.acceptedTerms` message, but the controller
-     currently never sets it.
+   - The controller requires it before submitting and shows
+     `errors.acceptedTerms` when unchecked.
 
 **Behaviour**
 
-- Submitting calls `handleSubmit`, which currently logs:
-
-  ```text
-  Registered with payload { clubName, clubDescription, position, fullName,
-                            email, password, confirmPassword, acceptedTerms }
-  ```
-
-- “Sign in” calls `handleSignIn`, which logs a message and navigates to
+- Submitting validates required fields, max lengths, email shape, password
+  rules, password confirmation, and terms acceptance.
+- Invalid forms show inline errors and send no request.
+- A valid form calls `registerAccount()` through `controllers/useRegisterController.ts`.
+- `isSubmitting` disables the submit button while the request runs.
+- On success, the controller shows an “Account created” toast and navigates to
   `/login`.
-- The form does not submit to a backend and does not navigate on success.
+- A `409` response sets an inline error on `email`; other request failures show
+  an error toast.
+- “Sign in” navigates to `/login`.
+- Registration does not sign the user in automatically because the endpoint
+  does not return session tokens.
+
+**Registration API**
+
+- HTTP code lives in `features/auth/api.ts`.
+- `registerAccount()` sends the snake_case body to `POST /auth/register`.
+- The payload omits `confirmPassword` and `acceptedTerms`.
+- FastAPI errors become an `AuthApiError` that keeps the HTTP status for the
+  controller.
 
 **Layout**
 
@@ -451,15 +471,13 @@ design:
 
 **Current limitations**
 
-- No controller validation at all; `errors` is always `{}`.
-- Terms can be submitted unchecked because `noValidate` is set and the
-  controller does not enforce `acceptedTerms`.
-- Passwords are not compared and the password rules are not enforced.
-- The submitted password and confirmation are printed to the console. This is
-  temporary and must be removed before production authentication.
+- Registration does not create a session or sign the user in automatically; it
+  redirects to `/login`.
 - “Terms of Service” and “Privacy Policy” are styled text, not real links.
-- `isSubmitting` is always `false`.
 - “Contact support” is plain text, not a link.
+- Backend `422` field errors are shown as a toast rather than mapped back to
+  individual fields.
+- There is no shared auth context, session store, or route guard yet.
 
 ### Password recovery (`/forgot-password`)
 
@@ -557,8 +575,8 @@ Countdown implementation:
   `app/router/useRouter`, so it stays inside the SPA.
 - The links are `<button>` elements, not `<a>` or `Link`, because they trigger
   actions/navigation from a form page. They are keyboard accessible.
-- Successful sign-in, registration and password-reset submission do **not**
-  navigate anywhere yet.
+- Successful registration navigates to `/login`; successful sign-in and
+  password-reset submission do **not** navigate anywhere yet.
 
 ## Controller contracts
 
@@ -568,7 +586,7 @@ Each controller returns a typed object consumed by its page. Common fields:
 | ------------------- | -------------------------------- | --------------------------------------------------------------- |
 | `values`            | screen-specific form values      | Current field values.                                           |
 | `errors`            | `Partial<Record<Field, string>>` | Validation messages per field.                                  |
-| `isSubmitting`      | `boolean`                        | Intended to drive the loading button; currently always `false`. |
+| `isSubmitting`      | `boolean`                        | Drives the loading button; registration sets it during the API call. |
 | `handleFieldChange` | generic function                 | Updates one field and keeps the other values.                   |
 
 Screen-specific additions:
@@ -679,14 +697,14 @@ format, password rules and terms acceptance actually block submission.
 - Each page creates its controller state when the page mounts.
 - Values, errors, recovery status and countdown are **not** persisted. Leaving
   the page and coming back resets the form.
-- There is no shared auth context, session store, local storage, or backend
-  call in this feature yet.
+- Registration calls the backend. Login and recovery do not, and there is still
+  no shared auth context, session store, or local storage.
 - The recovery countdown uses `window.setInterval` inside `useEffect` and clears
   it on cleanup, so StrictMode double-mounting in development does not leave
   duplicate intervals behind.
-- After a successful submission in the future, the controller should set
-  `isSubmitting` to `true`, await the request, then either set errors or
-  navigate. The view already supports the loading state.
+- Registration sets `isSubmitting` while the API call runs, then either sets
+  errors or navigates to login. Login and recovery should follow the same
+  pattern when they are connected.
 
 ## Account context types
 
@@ -742,7 +760,8 @@ To add a field to an existing screen:
 3. Render the control in the view and call `onFieldChange`.
 4. Add validation in the controller and return an error under the same field
    name.
-5. Confirm the field appears in the temporary payload log if one exists.
+5. Confirm the field is mapped into the API payload or temporary log, whichever
+   the controller uses.
 
 ## Connecting real authentication later
 
@@ -765,9 +784,9 @@ Specific work still needed:
 - **Login:** validate email/password, call sign-in, store the session, replace
   `getDevAccount()` in `App.tsx` with the real account, and redirect to the
   correct dashboard.
-- **Registration:** enforce required fields, email format, password rules,
-  password confirmation, and terms acceptance; create the club/admin account;
-  then sign in or navigate to login.
+- **Registration:** connected to `POST /auth/register` with full client
+  validation, loading state, duplicate-email handling, success toast, and a
+  redirect to login. Auto-login/session wiring remains.
 - **Password recovery:** validate email format, call the reset endpoint, and
   add the route/page that handles the emailed reset link and sets a new
   password.
@@ -781,16 +800,16 @@ Specific work still needed:
 
 Summary of what is intentionally temporary:
 
-- No backend, API client, Supabase call, or session.
-- No real authentication or authorization.
-- No validation except the recovery email empty-check.
-- No loading state in practice (`isSubmitting` is always `false`).
-- No success navigation after login/registration.
-- No actual reset email or reset-link page.
-- Console logs include passwords; remove before production.
+- Registration is connected; login and password recovery are still UI-only.
+- There is no session, auth context, route guard, or authorization wiring yet.
+- Login has no validation; password recovery only checks for an empty email.
+- Login and recovery keep temporary console logs.
+- Password recovery does not send an email or have a reset-link page.
+- Registration does not auto-login; it redirects to `/login`.
 - Terms/privacy links and support contact are not real links.
 - `rememberMe` is unused.
-- The password rules checklist is visual only.
+- The password checklist is informational while typing; rules are enforced on
+  registration submit.
 - `accountContext.ts` is present but not wired into these screens.
 
 ## Verifying the feature
@@ -814,26 +833,33 @@ Manual checks:
    - forgot password → login.
 5. Type into each field and confirm values stay in the form.
 6. Toggle password visibility on login.
-7. Submit each form and check the browser console for the expected log.
-8. On password recovery, submit an empty email and confirm the inline error.
-9. Submit a non-empty email and confirm the sent state and 48-second
-   countdown.
-10. Wait for the countdown to reach zero and confirm “Resend link” appears;
+7. With the backend and local Supabase running, submit a valid registration and
+   confirm the loading state, success toast, and redirect to `/login`.
+8. Register again with the same email and confirm the inline email error.
+9. Submit invalid registration data and confirm inline errors block the
+   request.
+10. Stop the backend and submit a valid registration form; confirm the friendly
+    error toast.
+11. On password recovery, submit an empty email and confirm the inline error.
+12. Submit a non-empty email and confirm the sent state and 48-second
+    countdown.
+13. Wait for the countdown to reach zero and confirm “Resend link” appears;
     click it and confirm the countdown restarts.
-11. Toggle light/dark theme (from the app shell / theme hook) and confirm all
+14. Toggle light/dark theme (from the app shell / theme hook) and confirm all
     auth colours update through tokens.
-12. Tab through the forms and confirm labels, hints, errors and focus rings are
+15. Tab through the forms and confirm labels, hints, errors and focus rings are
     visible and keyboard navigation works.
 
-Expected temporary console messages:
+Registration no longer logs the payload. Use the browser Network tab to confirm
+the request body uses snake_case and targets `POST /auth/register`.
+
+Expected temporary console messages for the screens still UI-only:
 
 | Action                     | Message                                |
 | -------------------------- | -------------------------------------- |
 | Login submit               | `Logged in with payload {...}`         |
 | Login “Create an account”  | `Clicked on Create an account`         |
 | Login “Forgot password?”   | `Clicked on Forgot password`           |
-| Register submit            | `Registered with payload {...}`        |
-| Register “Sign in”         | `Clicked on Sign in`                   |
 | Recovery submit            | `Password reset requested for <email>` |
 | Recovery “Resend link”     | `Clicked on Resend link`               |
 | Recovery “Back to sign in” | `Clicked on Back to sign in`           |
