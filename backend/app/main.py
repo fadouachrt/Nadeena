@@ -1,7 +1,12 @@
 import os
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+# Make sure .env file exists, it loads variables here
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 from app.routers import auth, event_tasks, events, finance
 
