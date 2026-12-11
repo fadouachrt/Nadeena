@@ -1,4 +1,4 @@
- backend/backend_tests/test_auth.pyCREATE OR REPLACE FUNCTION public.register_club_admin(
+CREATE OR REPLACE FUNCTION public.register_club_admin(
     p_user_id UUID,
     p_full_name TEXT,
     p_email TEXT,
