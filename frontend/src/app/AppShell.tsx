@@ -7,12 +7,12 @@ import { useRouter } from "./router/useRouter";
 import { buildNav } from "./routes/buildNav";
 import { collectRoutes } from "./routes/collectRoutes";
 import type { FeatureRoute } from "./routes/types";
-import { ROLE_LABELS } from "./session";
+import { getHomePath, ROLE_LABELS } from "./session";
 import type { ShellAccount } from "./session";
 
 export interface AppShellProps {
-  /** The logged-in account (role, club, department). */
-  account: ShellAccount;
+  /** The logged-in account, or null on public pages. */
+  account: ShellAccount | null;
   /** Routes to use instead of the automatically collected ones (tests, stories). */
   routes?: readonly FeatureRoute[];
   /** Name of the app in the sidebar. Default: "Nadeena". */
@@ -28,30 +28,62 @@ export interface AppShellProps {
  * Put it once in App.tsx. Pages are registered by the features themselves
  * (src/features/<feature>/routes.tsx); see docs/app-shell.md.
  */
-export function AppShell({ account, routes, brand = "Nadeena", topbarEnd, labels }: AppShellProps) {
+export function AppShell({
+  account,
+  routes,
+  brand = "Nadeena",
+  topbarEnd,
+  labels,
+}: AppShellProps) {
   // Collected once: the list is fixed at build time.
   const allRoutes = useMemo(() => routes ?? collectRoutes(), [routes]);
 
   return (
-    <RouterProvider routes={allRoutes} role={account.role}>
-      <ShellContent account={account} routes={allRoutes} brand={brand} topbarEnd={topbarEnd} labels={labels} />
+    <RouterProvider routes={allRoutes} role={account?.role}>
+      <ShellContent
+        account={account}
+        routes={allRoutes}
+        brand={brand}
+        topbarEnd={topbarEnd}
+        labels={labels}
+      />
     </RouterProvider>
   );
 }
 
-interface ShellContentProps extends Pick<AppShellProps, "account" | "brand" | "topbarEnd" | "labels"> {
+interface ShellContentProps extends Pick<
+  AppShellProps,
+  "account" | "brand" | "topbarEnd" | "labels"
+> {
   routes: readonly FeatureRoute[];
 }
 
-function ShellContent({ account, routes, brand, topbarEnd, labels }: ShellContentProps) {
+function ShellContent({
+  account,
+  routes,
+  brand,
+  topbarEnd,
+  labels,
+}: ShellContentProps) {
   const { pathname, match, navigate } = useRouter();
-  const nav = useMemo(() => buildNav(routes, account), [routes, account]);
+  const nav = useMemo(
+    () => (account ? buildNav(routes, account) : []),
+    [routes, account],
+  );
+  const homePath = account ? getHomePath(account) : "/login";
+  const isBare = match?.route.layout === "bare";
 
-  // The address "/" has no page: go to the first menu entry (the dashboard).
-  const homePath = nav[0]?.to;
+  // Basic auth gate: public auth pages without a session, app pages with one.
+  // Role-based access is still handled by the backend and the later route guard (P3-04).
   useEffect(() => {
-    if (pathname === "/" && homePath) navigate(homePath, { replace: true });
-  }, [pathname, homePath, navigate]);
+    if (pathname === "/") {
+      navigate(account ? homePath : "/login", { replace: true });
+    } else if (!account && !isBare) {
+      navigate("/login", { replace: true });
+    } else if (account && isBare) {
+      navigate(homePath, { replace: true });
+    }
+  }, [account, homePath, isBare, navigate, pathname]);
 
   // After a page change, move the focus to the page so keyboard and screen reader users start at the top.
   const previousPath = useRef(pathname);
@@ -62,12 +94,17 @@ function ShellContent({ account, routes, brand, topbarEnd, labels }: ShellConten
     }
   }, [pathname]);
 
+  // Wait for the redirect above instead of flashing an app page or an auth form.
+  if (pathname === "/" || (!account && !isBare) || (account && isBare)) {
+    return null;
+  }
+
   const Page = match?.route.component;
   const title = match?.route.title ?? match?.route.nav?.label;
 
   // "bare" pages (login, registration) fill the screen and skip the sidebar/top bar.
   // They stay inside RouterProvider, so Link, useNavigate and useParams still work.
-  if (match?.route.layout === "bare" && Page) {
+  if (isBare && Page && match) {
     return (
       <main id="main-content" tabIndex={-1}>
         <Suspense fallback={<p role="status">Loading…</p>}>
@@ -76,6 +113,8 @@ function ShellContent({ account, routes, brand, topbarEnd, labels }: ShellConten
       </main>
     );
   }
+
+  if (!account) return null;
 
   return (
     <AppLayout

@@ -25,6 +25,8 @@ export interface LoginViewProps {
   values: LoginFormValues;
   /** Validation messages per field. */
   errors?: Partial<Record<LoginField, string>>;
+  /** Error from the server that applies to the whole form. */
+  formError?: string;
   /** True while the sign-in request is running. */
   isSubmitting?: boolean;
   /** Called when the user edits a field. */
@@ -76,6 +78,7 @@ function EyeIcon({ hidden }: { hidden: boolean }) {
 export function LoginView({
   values,
   errors = {},
+  formError = "",
   isSubmitting = false,
   onFieldChange,
   onSubmit,
@@ -184,6 +187,15 @@ export function LoginView({
                 Forgot password?
               </button>
             </div>
+
+            {formError && (
+              <p
+                role="alert"
+                className="rounded-ui-md bg-ui-tone-danger-bg px-4 py-3 text-sm leading-relaxed text-ui-tone-danger-fg"
+              >
+                {formError}
+              </p>
+            )}
 
             <Button type="submit" size="lg" loading={isSubmitting} className="w-full">
               Sign in

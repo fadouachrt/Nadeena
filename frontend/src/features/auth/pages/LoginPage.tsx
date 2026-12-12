@@ -15,6 +15,7 @@ export function LoginPage() {
     <LoginView
       values={controller.values}
       errors={controller.errors}
+      formError={controller.formError}
       isSubmitting={controller.isSubmitting}
       onFieldChange={controller.handleFieldChange}
       onSubmit={controller.handleSubmit}

@@ -4,11 +4,11 @@ The `frontend/src/features/auth` feature contains the public authentication
 screens: **Sign in**, **Create account**, and **Password recovery**. The pages
 follow the designs in `docs/auth/Desktop · *.png` / `.pdf`.
 
-Registration is connected to the backend: the Create account screen validates
-the form, calls `POST /auth/register`, and redirects to sign in after success.
-Login and password recovery are still UI-only: they do not create a session,
-send email, or protect routes yet. Their controllers still log temporary
-actions.
+Registration and login are connected to the backend. The Create account screen
+validates the form, calls `POST /auth/register`, and redirects to sign in after
+success. The Sign in screen validates the form, calls `POST /auth/login`, stores
+the returned session, and opens the dashboard for the account's role. Password
+recovery is still UI-only: it does not send email or have a reset-link page yet.
 
 - [Quick start](#quick-start)
 - [At a glance](#at-a-glance)
@@ -72,8 +72,9 @@ build and the manual checks described in
 | Create account    | `/register`        | `pages/RegisterPage.tsx`         | `views/RegisterView.tsx`         | `controllers/useRegisterController.ts`         | `bare` |
 | Password recovery | `/forgot-password` | `pages/PasswordRecoveryPage.tsx` | `views/PasswordRecoveryView.tsx` | `controllers/usePasswordRecoveryController.ts` | `bare` |
 
-All three routes are public: they have no `roles` property, they do not appear
-in the sidebar, and they are not protected by a route guard.
+All three routes are public: they have no `roles` property and they do not appear
+in the sidebar. `AppShell` redirects signed-in users away from the auth pages and
+sends signed-out users to `/login` when they open an app page.
 
 ## Folder map
 
@@ -81,11 +82,13 @@ in the sidebar, and they are not protected by a route guard.
 frontend/src/features/auth/
 ├── routes.tsx                          route registration for the feature
 ├── accountContext.ts                   role/account types + P1 stub (not used by these screens yet)
+├── AuthProvider.tsx                    session context: restore/save/clear login state
 ├── api.ts                              HTTP calls and types for the auth backend
 ├── components/
-│   └── AuthBanner.tsx                  shared left-side brand panel
+│   ├── AuthBanner.tsx                  shared left-side brand panel
+│   └── SignOutButton.tsx               top-bar action that clears the session
 ├── controllers/
-│   ├── useLoginController.ts           login state, actions, temporary logs
+│   ├── useLoginController.ts           login validation, API call, session, redirect
 │   ├── useRegisterController.ts        registration validation, API call, redirect
 │   └── usePasswordRecoveryController.ts
 │                                       recovery form/sent state + resend countdown
@@ -215,9 +218,8 @@ The `use*Controller.ts` hooks own:
 - validation errors;
 - the submitting flag;
 - status/countdown state where needed;
-- API calls;
-- navigation;
-- temporary `console.log` calls (login and recovery only).
+- API calls and navigation;
+- temporary `console.log` calls (recovery only).
 
 They are plain React hooks. Replacing a temporary action with a real API call
 does not require changing the view.
@@ -227,7 +229,7 @@ does not require changing the view.
 The `*View.tsx` files are “dumb” presentational components. They:
 
 - render the layout, banner, fields, buttons and links;
-- display `values`, `errors`, `isSubmitting`, `status`, `secondsLeft`;
+- display `values`, `errors`, `formError`, `isSubmitting`, `status`, `secondsLeft`;
 - call `onFieldChange`, `onSubmit`, and optional navigation callbacks;
 - keep only purely visual local state, such as whether the password is shown.
 
@@ -275,7 +277,8 @@ view calls onSubmit()
 controller handleSubmit runs
         ↓
 registration: validate, call API, set errors/isSubmitting, navigate
-login/recovery (temporary): console.log(...)
+login: validate, call API, store session, navigate
+recovery (temporary): console.log(...)
 ```
 
 All forms use `noValidate` and call `preventDefault()`. Native HTML validation
@@ -342,7 +345,7 @@ identified.
 | ------------ | ------------------------------------ | -------------------------------------------------------------- |
 | `email`      | `Input type="email"`                 | Required, `autoComplete="email"`, hint about the club email.   |
 | `password`   | Custom password input inside `Field` | Required, `autoComplete="current-password"`, show/hide toggle. |
-| `rememberMe` | Checkbox                             | Stored in form state but not used yet.                         |
+| `rememberMe` | Checkbox                             | Checked uses `localStorage`; unchecked uses `sessionStorage`.  |
 
 **Behaviour**
 
@@ -350,18 +353,27 @@ identified.
   part of the form values.
 - The toggle button has an accessible label that changes between “Show
   password” and “Hide password”.
-- “Forgot password?” calls `handleForgotPassword`, which logs a message and
-  navigates to `/forgot-password`.
-- “Create an account” calls `handleCreateAccount`, which logs a message and
-  navigates to `/register`.
-- Submitting calls `handleSubmit`, which currently logs:
-
-  ```text
-  Logged in with payload { email, password, rememberMe }
-  ```
-
-- There is no successful-login navigation yet because there is no session or
-  destination route for the signed-in user.
+- “Forgot password?” calls `handleForgotPassword`, which navigates to
+  `/forgot-password`.
+- “Create an account” calls `handleCreateAccount`, which navigates to
+  `/register`.
+- Submitting validates the email shape, email length, empty password, and
+  password length. Invalid forms show inline errors and send no request.
+- A valid form calls `loginAccount()` through
+  `controllers/useLoginController.ts`.
+- `isSubmitting` disables the submit button while the request runs.
+- On success, the controller stores the session through `AuthProvider`, shows a
+  “Signed in” toast, and navigates to the role dashboard:
+  - Admin: `/<club_id>/dashboard`
+  - Department Leader: `/<club_id>/<department_id>/dashboard`
+  - Leader without a department: `/<club_id>/members`
+- `401`, `403`, `409`, and `422` responses show an inline form error. Network and
+  other failures show an error toast.
+- “Remember me” controls whether the session is stored in `localStorage` or
+  `sessionStorage`. The stored session is restored on reload and discarded when
+  the access token has expired.
+- The top bar shows a “Sign out” button for signed-in users. Signing out clears
+  both stores and returns to `/login`.
 
 **Layout**
 
@@ -374,11 +386,11 @@ identified.
 
 **Current limitations**
 
-- No validation is performed; `errors` is always `{}`.
-- `isSubmitting` is always `false`.
-- The submitted password is printed to the console. This is temporary and must
-  be removed before production authentication.
-- `rememberMe` is captured but unused.
+- Token refresh is not implemented yet. A session ends when the access token
+  expires; reloading an expired session signs the user out.
+- The access token is not yet attached to the events API calls.
+- The app has a basic signed-in/signed-out gate, but role-based route blocking
+  remains a later task (P3-04).
 - “Contact support” is plain text, not a link.
 
 ### Create account (`/register`)
@@ -477,7 +489,7 @@ design:
 - “Contact support” is plain text, not a link.
 - Backend `422` field errors are shown as a toast rather than mapped back to
   individual fields.
-- There is no shared auth context, session store, or route guard yet.
+- Full role-based route protection is still a later task.
 
 ### Password recovery (`/forgot-password`)
 
@@ -575,8 +587,8 @@ Countdown implementation:
   `app/router/useRouter`, so it stays inside the SPA.
 - The links are `<button>` elements, not `<a>` or `Link`, because they trigger
   actions/navigation from a form page. They are keyboard accessible.
-- Successful registration navigates to `/login`; successful sign-in and
-  password-reset submission do **not** navigate anywhere yet.
+- Successful registration navigates to `/login`; successful sign-in navigates
+  to the account's dashboard; password-reset submission still does not navigate.
 
 ## Controller contracts
 
@@ -586,14 +598,15 @@ Each controller returns a typed object consumed by its page. Common fields:
 | ------------------- | -------------------------------- | --------------------------------------------------------------- |
 | `values`            | screen-specific form values      | Current field values.                                           |
 | `errors`            | `Partial<Record<Field, string>>` | Validation messages per field.                                  |
-| `isSubmitting`      | `boolean`                        | Drives the loading button; registration sets it during the API call. |
+| `formError`         | `string`                         | Server error for the whole form (login only).                   |
+| `isSubmitting`      | `boolean`                        | Drives the loading button; login and registration set it during the API call. |
 | `handleFieldChange` | generic function                 | Updates one field and keeps the other values.                   |
 
 Screen-specific additions:
 
 | Controller                      | Extra fields / handlers                                                       |
 | ------------------------------- | ----------------------------------------------------------------------------- |
-| `useLoginController`            | `handleSubmit`, `handleCreateAccount`, `handleForgotPassword`                 |
+| `useLoginController`            | `formError`, `handleSubmit`, `handleCreateAccount`, `handleForgotPassword`    |
 | `useRegisterController`         | `handleSubmit`, `handleSignIn`                                                |
 | `usePasswordRecoveryController` | `status`, `secondsLeft`, `handleSubmit`, `handleResend`, `handleBackToSignIn` |
 
@@ -604,9 +617,9 @@ handleFieldChange("rememberMe", true); // valid
 handleFieldChange("rememberMe", "yes"); // TypeScript error
 ```
 
-The views expose an optional `errors` prop and an optional `isSubmitting` prop,
-so a future controller can add validation and loading without changing the
-view's prop contract.
+The views expose optional `errors`, `formError`, and `isSubmitting` props, so a
+future controller can add validation and loading without changing the view's
+prop contract.
 
 ## Styling and theme
 
@@ -697,14 +710,15 @@ format, password rules and terms acceptance actually block submission.
 - Each page creates its controller state when the page mounts.
 - Values, errors, recovery status and countdown are **not** persisted. Leaving
   the page and coming back resets the form.
-- Registration calls the backend. Login and recovery do not, and there is still
-  no shared auth context, session store, or local storage.
+- Login and registration call the backend. Login stores the returned session in
+  `AuthProvider`, which restores it on reload and clears it on sign-out.
+- “Remember me” chooses `localStorage`; otherwise the session uses
+  `sessionStorage`. Expired stored sessions are discarded on load.
 - The recovery countdown uses `window.setInterval` inside `useEffect` and clears
   it on cleanup, so StrictMode double-mounting in development does not leave
   duplicate intervals behind.
-- Registration sets `isSubmitting` while the API call runs, then either sets
-  errors or navigates to login. Login and recovery should follow the same
-  pattern when they are connected.
+- Login and registration set `isSubmitting` while the API call runs, then either
+  set errors or navigate.
 
 ## Account context types
 
@@ -715,10 +729,12 @@ format, password rules and terms acceptance actually block submission.
 - `ContextProvider` — an interface with `getContext()`;
 - `StubContextProvider` — fake account data for testing.
 
-At the moment these auth screens **do not import this file**. The app shell has
-its own smaller `ShellAccount` type in `app/session.ts`, and `App.tsx` passes a
-development stub from `getDevAccount()`. The account context file remains the
-shared P1 account model for when real login/session wiring is added.
+At the moment these auth screens **do not import this file**. The live session
+uses `SessionUser` and `AuthSession` from `app/session.ts`, exposed through
+`features/auth/AuthProvider.tsx` and `useAuth()`. `accountContext.ts` remains the
+older P1 account model. The app shell gets the real user from `App.tsx`;
+`getDevAccount()` remains in `app/session.ts` only for the events pages that
+still use their testing identity.
 
 ## Adding or changing a screen
 
@@ -781,9 +797,9 @@ Recommended steps for each controller:
 
 Specific work still needed:
 
-- **Login:** validate email/password, call sign-in, store the session, replace
-  `getDevAccount()` in `App.tsx` with the real account, and redirect to the
-  correct dashboard.
+- **Login:** connected to `POST /auth/login` with validation, session storage,
+  remember-me persistence, dashboard redirect, and sign-out. Token refresh is
+  still pending.
 - **Registration:** connected to `POST /auth/register` with full client
   validation, loading state, duplicate-email handling, success toast, and a
   redirect to login. Auto-login/session wiring remains.
@@ -791,23 +807,26 @@ Specific work still needed:
   add the route/page that handles the emailed reset link and sets a new
   password.
 - **Legal links:** replace the terms/privacy text with real links.
-- **Remember me:** either implement persistent sessions or remove the checkbox.
-- **Route protection:** client-side routing is not security. The backend must
-  enforce access, and the planned route guard should handle authenticated vs
-  public pages.
+- **Route protection:** the app now redirects signed-out users away from app
+  pages, but client-side routing is not security. The backend must enforce
+  access, and the full role-based route guard remains a later task.
+- **API authorization:** attach the stored access token to protected API calls
+  when those features are wired to the session.
 
 ## Current limitations
 
 Summary of what is intentionally temporary:
 
-- Registration is connected; login and password recovery are still UI-only.
-- There is no session, auth context, route guard, or authorization wiring yet.
-- Login has no validation; password recovery only checks for an empty email.
-- Login and recovery keep temporary console logs.
-- Password recovery does not send an email or have a reset-link page.
+- Login and registration are connected; password recovery is still UI-only.
+- There is a shared session and basic signed-in/signed-out gate, but no full
+  role-based route guard or authorization wiring yet.
+- Token refresh is not implemented; expired stored sessions are cleared on load.
+- Password recovery only checks for an empty email and does not send an email or
+  have a reset-link page.
 - Registration does not auto-login; it redirects to `/login`.
 - Terms/privacy links and support contact are not real links.
-- `rememberMe` is unused.
+- The events feature still uses its development identity and does not attach the
+  access token.
 - The password checklist is informational while typing; rules are enforced on
   registration submit.
 - `accountContext.ts` is present but not wired into these screens.
@@ -840,26 +859,38 @@ Manual checks:
    request.
 10. Stop the backend and submit a valid registration form; confirm the friendly
     error toast.
-11. On password recovery, submit an empty email and confirm the inline error.
-12. Submit a non-empty email and confirm the sent state and 48-second
+11. On login, submit invalid fields and confirm inline errors block the request.
+12. Submit a wrong password and confirm the inline form error.
+13. Sign in as an Admin and confirm the toast and redirect to
+    `/<club_id>/dashboard`.
+14. Sign in as a Department Leader and confirm the redirect to
+    `/<club_id>/<department_id>/dashboard`.
+15. Reload after signing in and confirm the session is restored. Repeat with
+    “Remember me” checked and unchecked; check `localStorage` and
+    `sessionStorage` in DevTools.
+16. Open a protected address while signed out and confirm the redirect to
+    `/login`. Open `/login` while signed in and confirm the redirect back to the
+    dashboard.
+17. Click “Sign out” and confirm both storage areas are cleared and `/login`
+    opens.
+18. On password recovery, submit an empty email and confirm the inline error.
+19. Submit a non-empty email and confirm the sent state and 48-second
     countdown.
-13. Wait for the countdown to reach zero and confirm “Resend link” appears;
+20. Wait for the countdown to reach zero and confirm “Resend link” appears;
     click it and confirm the countdown restarts.
-14. Toggle light/dark theme (from the app shell / theme hook) and confirm all
+21. Toggle light/dark theme (from the app shell / theme hook) and confirm all
     auth colours update through tokens.
-15. Tab through the forms and confirm labels, hints, errors and focus rings are
+22. Tab through the forms and confirm labels, hints, errors and focus rings are
     visible and keyboard navigation works.
 
-Registration no longer logs the payload. Use the browser Network tab to confirm
-the request body uses snake_case and targets `POST /auth/register`.
+Registration and login no longer log the payload. Use the browser Network tab to
+confirm the request bodies and targets (`POST /auth/register`,
+`POST /auth/login`).
 
-Expected temporary console messages for the screens still UI-only:
+Expected temporary console messages for password recovery:
 
 | Action                     | Message                                |
 | -------------------------- | -------------------------------------- |
-| Login submit               | `Logged in with payload {...}`         |
-| Login “Create an account”  | `Clicked on Create an account`         |
-| Login “Forgot password?”   | `Clicked on Forgot password`           |
 | Recovery submit            | `Password reset requested for <email>` |
 | Recovery “Resend link”     | `Clicked on Resend link`               |
 | Recovery “Back to sign in” | `Clicked on Back to sign in`           |

@@ -5,6 +5,8 @@
 - Added shared password-strength rules and `FRONTEND_URL` for the reset redirect.
 - Added simple and live Supabase tests for the recovery flow.
 - Connected the registration screen to `POST /auth/register` with client validation, a success toast, redirect to login, and API error handling.
+- Connected the login screen to `POST /auth/login` with validation, session storage, remember-me persistence, dashboard redirect, sign-out, and a basic signed-in/signed-out gate.
+- Added an app-level auth provider so the shell and pages can read the real account; token refresh and full role-based route protection remain deferred.
 
 ## 2026-12-07 — `d094b69`
 - Added login, registration, and password-recovery screens with shared banner, pages, views, and controllers.

@@ -85,7 +85,7 @@ route and its menu entry when it is built.
 ```
 frontend/src/app/
 ├── AppShell.tsx              router + menu + layout + current page (used once, in App.tsx)
-├── session.ts                ShellAccount (role, club_id, department_id), role labels, dev stub
+├── session.ts                session/account types, storage helpers, role labels, dev stub
 ├── layout/
 │   ├── AppLayout.tsx         sidebar + top bar + main area, responsive drawer (knows nothing about roles/routes)
 │   ├── Sidebar.tsx           navigation list
@@ -121,22 +121,27 @@ and its design tokens, so they follow the light/dark theme.
 The menu is built from `account.role`, `account.club_id` and `account.department_id`
 (`routes/buildNav.ts`). A Leader without a department gets no Dashboard entry.
 
-## Development account
+## Session and development account
 
-Real login does not exist yet, so `App.tsx` passes a stub account
-(`getDevAccount()` in `session.ts`, same defaults as the P1-01 `StubContextProvider`):
-a Department Leader of `club-1` / `dept-1`. In development, open
-<http://localhost:5173/?as=admin> to see the Admin shell. When login (P1-02 / P1-03)
-is ready, replace `getDevAccount()` in `App.tsx` with the real account: an
-`AccountContext` can be passed as is.
+`App.tsx` now gets the real user from `features/auth/AuthProvider.tsx`. The
+provider restores the saved login session, exposes it through `useAuth()`, and
+passes the user to `AppShell`. The shell renders the role-aware menu and role
+badge from that account. “Remember me” chooses `localStorage`; otherwise the
+session uses `sessionStorage`.
+
+`getDevAccount()` in `session.ts` is still used by the events pages, which keep
+their own testing identity until they are wired to the session. In development,
+`?as=admin` therefore affects those pages, not the app shell.
 
 To see the UI kit demo, run `npm run dev` and open <http://localhost:5173/ui-demo>.
 
 ## Not part of the shell (later tasks)
 
-- **Route guard and 403/404 pages (P3-04).** The shell only chooses which page to
-  show. Roles only control the **menu**: an address typed by hand is not blocked
-  yet, and an unknown address shows a minimal "Page not found" text that P3-04
+- **Full route guard and 403/404 pages (P3-04).** `AppShell` now has a basic auth
+  gate: signed-out users are redirected to `/login` from app pages, signed-in
+  users are redirected away from auth pages, and `/` opens the dashboard. Roles
+  still control only the **menu**: an address typed by hand is not blocked by
+  role, and an unknown address shows a minimal "Page not found" text that P3-04
   replaces. Real protection must also exist in the backend.
 - **Language switch and right-to-left (P3-05).** Texts are English. The layout
   accepts a `labels` prop and the CSS already uses logical properties, so the

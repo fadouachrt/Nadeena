@@ -1,3 +1,5 @@
+import type { AuthSession, ClubPosition, Role } from "../../app/session";
+
 const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
 /** Body sent to POST /auth/register. */
@@ -20,6 +22,25 @@ export interface RegisterResponse {
   position: RegisterPayload["position"];
   email: string;
   full_name: string;
+}
+
+/** Body sent to POST /auth/login. */
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+/** Result of POST /auth/login. */
+export interface LoginResponse {
+  user_id: string;
+  account_id: string;
+  club_id: string;
+  role: Role;
+  position: ClubPosition;
+  department_id: string | null;
+  full_name: string;
+  email: string;
+  session: AuthSession;
 }
 
 /** Error returned by the auth API, with the HTTP status kept for form mapping. */
@@ -48,27 +69,11 @@ function readError(body: unknown): string {
   return "Something went wrong. Try again.";
 }
 
-/**
- * Create a club and its first Admin account.
- *
- * Example:
- * ```
- *   await registerAccount({
- *     club_name: "Atlas University Club",
- *     club_description: null,
- *     position: "president",
- *     full_name: "Ines Berrada",
- *     email: "ines@university.edu",
- *     password: "StrongPass1!",
- *   });
- * ```
- */
-export async function registerAccount(
-  payload: RegisterPayload,
-): Promise<RegisterResponse> {
+/** Send a JSON body and keep the HTTP status on failure. */
+async function postJson<T>(path: string, payload: unknown): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/auth/register`, {
+    response = await fetch(`${API_URL}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -87,5 +92,41 @@ export async function registerAccount(
   if (!response.ok) {
     throw new AuthApiError(response.status, readError(body));
   }
-  return body as RegisterResponse;
+  return body as T;
+}
+
+/**
+ * Create a club and its first Admin account.
+ *
+ * Example:
+ * ```
+ *   await registerAccount({
+ *     club_name: "Atlas University Club",
+ *     club_description: null,
+ *     position: "president",
+ *     full_name: "Ines Berrada",
+ *     email: "ines@university.edu",
+ *     password: "StrongPass1!",
+ *   });
+ * ```
+ */
+export function registerAccount(
+  payload: RegisterPayload,
+): Promise<RegisterResponse> {
+  return postJson<RegisterResponse>("/auth/register", payload);
+}
+
+/**
+ * Sign in an existing manager and return the club account plus session tokens.
+ *
+ * Example:
+ * ```
+ *   const result = await loginAccount({
+ *     email: "ines@university.edu",
+ *     password: "StrongPass1!",
+ *   });
+ * ```
+ */
+export function loginAccount(payload: LoginPayload): Promise<LoginResponse> {
+  return postJson<LoginResponse>("/auth/login", payload);
 }
