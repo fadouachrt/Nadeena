@@ -42,7 +42,12 @@ the public auth API, such as password reset emails. This keeps any auth-client
 session state away from the shared service-role client.
 
 `get_auth_db()` uses `SUPABASE_ANON_KEY` when configured and falls back to
-`SUPABASE_SERVICE_KEY` for compatibility.
+`SUPABASE_SERVICE_KEY` for compatibility. It is created with
+`flow_type="implicit"`. The Supabase SDK defaults to PKCE, which would make the
+recovery email redirect with a `?code=` that can only be exchanged using a
+verifier stored in the backend process. Implicit flow instead redirects with
+`#access_token=...`, which matches `POST /auth/reset-password` and works in the
+browser.
 
 ### Password reset redirect
 
@@ -205,7 +210,11 @@ registration does not leave an orphan login.
 `AuthService.forgot_password()` calls
 `AuthRepository.send_password_reset_email(...)`, which invokes Supabase Auth with
 `redirect_to = ${FRONTEND_URL}/reset-password`. Supabase sends the email and, when
-the user opens the link, redirects to the frontend with an access token.
+the user opens the link, redirects to the frontend with the access token in the
+URL fragment, for example
+`http://localhost:5173/reset-password#access_token=...&type=recovery`. The
+frontend reset screen reads that token, clears it from the address bar, and puts
+it in the `access_token` field of the reset request body.
 
 `AuthService.reset_password()` then calls
 `AuthRepository.reset_password(access_token, password)`, which:

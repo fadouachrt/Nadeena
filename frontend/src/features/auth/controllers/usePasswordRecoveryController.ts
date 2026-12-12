@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "../../../app/router/useRouter";
+import { useToast } from "../../../shared/ui";
+import { AuthApiError, forgotPassword } from "../api";
 import type {
   PasswordRecoveryField,
   PasswordRecoveryFormValues,
@@ -10,6 +12,12 @@ const INITIAL_VALUES: PasswordRecoveryFormValues = {
   email: "",
 };
 
+/** Same basic email shape check as the backend. */
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/** Seconds before the reset link can be requested again. */
+const RESEND_DELAY_SECONDS = 48;
+
 /** Which part of the page is shown. */
 export type PasswordRecoveryStatus = "form" | "sent";
 
@@ -19,6 +27,8 @@ export interface PasswordRecoveryController {
   values: PasswordRecoveryFormValues;
   /** Validation messages per field. */
   errors: Partial<Record<PasswordRecoveryField, string>>;
+  /** Error from the server that applies to the whole form. */
+  formError: string;
   /** True while the reset request is running. */
   isSubmitting: boolean;
   /** "form" asks for the email; "sent" shows the confirmation. */
@@ -35,12 +45,21 @@ export interface PasswordRecoveryController {
   handleBackToSignIn: () => void;
 }
 
+/** Validate the email before asking the backend to send a link. */
+function validateEmail(email: string): string | null {
+  if (!email) return "Enter the email linked to your account.";
+  if (!EMAIL_PATTERN.test(email)) return "Enter a valid email address.";
+  if (email.length > 255) return "Email must be 255 characters or fewer.";
+  return null;
+}
+
 /**
- * Password recovery controller (temporary).
+ * Password recovery controller.
  *
- * It keeps the typed email, switches to the confirmation state and runs the
- * resend countdown so the page can be previewed. The real reset request is
- * added here later, without changing the view.
+ * It validates the email, asks the backend to email a Supabase reset link, and
+ * shows the confirmation state with a resend countdown. The backend always
+ * returns a generic success message so the screen cannot reveal which emails
+ * are registered.
  */
 export function usePasswordRecoveryController(): PasswordRecoveryController {
   const [values, setValues] =
@@ -48,9 +67,12 @@ export function usePasswordRecoveryController(): PasswordRecoveryController {
   const [errors, setErrors] = useState<
     Partial<Record<PasswordRecoveryField, string>>
   >({});
+  const [formError, setFormError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [status, setStatus] = useState<PasswordRecoveryStatus>("form");
   const [secondsLeft, setSecondsLeft] = useState(0);
   const navigate = useNavigate();
+  const toast = useToast();
 
   // Countdown shown on the confirmation screen ("Resend in 00:48").
   useEffect(() => {
@@ -67,35 +89,61 @@ export function usePasswordRecoveryController(): PasswordRecoveryController {
   function handleFieldChange(field: PasswordRecoveryField, value: string) {
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors({});
+    setFormError("");
+  }
+
+  /** Ask the backend for a reset link and show the confirmation on success. */
+  async function requestResetLink() {
+    setFormError("");
+    setIsSubmitting(true);
+    try {
+      await forgotPassword({ email: values.email.trim() });
+      setSecondsLeft(RESEND_DELAY_SECONDS);
+      setStatus("sent");
+    } catch (error) {
+      if (error instanceof AuthApiError && error.status === 422) {
+        setErrors({ email: error.message });
+      } else if (error instanceof AuthApiError && error.status === 429) {
+        setFormError(error.message);
+      } else {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not send the reset link.",
+          { title: "Reset request failed" },
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   function handleSubmit() {
-    if (!values.email.trim()) {
-      setErrors({ email: "Enter the email linked to your account." });
+    if (isSubmitting) return;
+
+    const emailError = validateEmail(values.email.trim());
+    if (emailError) {
+      setErrors({ email: emailError });
       return;
     }
 
-    setErrors({});
-    setSecondsLeft(48);
-    setStatus("sent");
-    console.log("Password reset requested for", values.email);
+    void requestResetLink();
   }
 
   function handleResend() {
-    if (secondsLeft > 0) return;
-    setSecondsLeft(48);
-    console.log("Clicked on Resend link");
+    if (isSubmitting || secondsLeft > 0) return;
+    void requestResetLink();
   }
 
   function handleBackToSignIn() {
-    console.log("Clicked on Back to sign in");
     navigate("/login");
   }
 
   return {
     values,
     errors,
-    isSubmitting: false,
+    formError,
+    isSubmitting,
     status,
     secondsLeft,
     handleFieldChange,

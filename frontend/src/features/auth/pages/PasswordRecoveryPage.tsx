@@ -15,6 +15,7 @@ export function PasswordRecoveryPage() {
     <PasswordRecoveryView
       values={controller.values}
       errors={controller.errors}
+      formError={controller.formError}
       isSubmitting={controller.isSubmitting}
       status={controller.status}
       secondsLeft={controller.secondsLeft}

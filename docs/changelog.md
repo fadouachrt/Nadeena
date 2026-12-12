@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-12
+- Fixed password-recovery links: the auth client now uses Supabase implicit flow, so the email redirects with `#access_token=...` instead of a PKCE `?code=` the browser cannot exchange.
+- Connected the password-recovery screen to `POST /auth/forgot-password` with email validation, loading state, resend countdown, and `422`/`429`/network handling.
+- Added the public `/reset-password` screen: it reads the Supabase recovery token from the link, validates the new password, calls `POST /auth/reset-password`, and shows success/invalid-link states.
+- Added shared client password rules (`passwordRules.ts`) used by registration and reset.
+- Registration now signs the new Admin in automatically (through `POST /auth/login`) and opens their dashboard instead of redirecting to `/login`.
+- Updated auth screens and backend docs for the connected recovery flow and auto-login.
+
 ## 2026-12-11
 - Added backend password recovery: `POST /auth/forgot-password` emails a Supabase reset link and `POST /auth/reset-password` applies the new password after token validation.
 - Added shared password-strength rules and `FRONTEND_URL` for the reset redirect.

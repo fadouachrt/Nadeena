@@ -4,11 +4,14 @@ The `frontend/src/features/auth` feature contains the public authentication
 screens: **Sign in**, **Create account**, and **Password recovery**. The pages
 follow the designs in `docs/auth/Desktop · *.png` / `.pdf`.
 
-Registration and login are connected to the backend. The Create account screen
-validates the form, calls `POST /auth/register`, and redirects to sign in after
-success. The Sign in screen validates the form, calls `POST /auth/login`, stores
-the returned session, and opens the dashboard for the account's role. Password
-recovery is still UI-only: it does not send email or have a reset-link page yet.
+Registration, login, and password recovery are connected to the backend. The
+Create account screen validates the form, calls `POST /auth/register`, then signs
+the new Admin in automatically through `POST /auth/login` and opens the role
+dashboard. The Sign in screen validates the form, calls `POST /auth/login`,
+stores the returned session, and opens the dashboard for the account's role.
+Password recovery calls `POST /auth/forgot-password` to email a Supabase reset
+link; the emailed link opens the new `/reset-password` screen, which calls
+`POST /auth/reset-password` to set the new password.
 
 - [Quick start](#quick-start)
 - [At a glance](#at-a-glance)
@@ -20,6 +23,7 @@ recovery is still UI-only: it does not send email or have a reset-link page yet.
   - [Sign in (`/login`)](#sign-in-login)
   - [Create account (`/register`)](#create-account-register)
   - [Password recovery (`/forgot-password`)](#password-recovery-forgot-password)
+  - [Reset password (`/reset-password`)](#reset-password-reset-password)
 - [Navigation map](#navigation-map)
 - [Controller contracts](#controller-contracts)
 - [Styling and theme](#styling-and-theme)
@@ -45,6 +49,7 @@ Then open:
 | Sign in           | <http://localhost:5173/login>           |
 | Create account    | <http://localhost:5173/register>        |
 | Password recovery | <http://localhost:5173/forgot-password> |
+| Reset password    | <http://localhost:5173/reset-password>  |
 
 Registration needs the backend and local Supabase running. Start the backend
 from `backend/` with:
@@ -71,8 +76,9 @@ build and the manual checks described in
 | Sign in           | `/login`           | `pages/LoginPage.tsx`            | `views/LoginView.tsx`            | `controllers/useLoginController.ts`            | `bare` |
 | Create account    | `/register`        | `pages/RegisterPage.tsx`         | `views/RegisterView.tsx`         | `controllers/useRegisterController.ts`         | `bare` |
 | Password recovery | `/forgot-password` | `pages/PasswordRecoveryPage.tsx` | `views/PasswordRecoveryView.tsx` | `controllers/usePasswordRecoveryController.ts` | `bare` |
+| Reset password    | `/reset-password`  | `pages/ResetPasswordPage.tsx`    | `views/ResetPasswordView.tsx`    | `controllers/useResetPasswordController.ts`    | `bare` |
 
-All three routes are public: they have no `roles` property and they do not appear
+All four routes are public: they have no `roles` property and they do not appear
 in the sidebar. `AppShell` redirects signed-in users away from the auth pages and
 sends signed-out users to `/login` when they open an app page.
 
@@ -84,22 +90,26 @@ frontend/src/features/auth/
 ├── accountContext.ts                   role/account types + P1 stub (not used by these screens yet)
 ├── AuthProvider.tsx                    session context: restore/save/clear login state
 ├── api.ts                              HTTP calls and types for the auth backend
+├── passwordRules.ts                    shared password-strength validation
 ├── components/
 │   ├── AuthBanner.tsx                  shared left-side brand panel
 │   └── SignOutButton.tsx               top-bar action that clears the session
 ├── controllers/
 │   ├── useLoginController.ts           login validation, API call, session, redirect
-│   ├── useRegisterController.ts        registration validation, API call, redirect
-│   └── usePasswordRecoveryController.ts
-│                                       recovery form/sent state + resend countdown
+│   ├── useRegisterController.ts        registration validation, API call, auto-login, redirect
+│   ├── usePasswordRecoveryController.ts
+│   │                                   reset-email request + sent state + resend countdown
+│   └── useResetPasswordController.ts   recovery-token parsing + new-password request
 ├── pages/
 │   ├── LoginPage.tsx                   connects login controller to LoginView
 │   ├── RegisterPage.tsx                connects registration controller to RegisterView
-│   └── PasswordRecoveryPage.tsx        connects recovery controller to PasswordRecoveryView
+│   ├── PasswordRecoveryPage.tsx        connects recovery controller to PasswordRecoveryView
+│   └── ResetPasswordPage.tsx           connects reset controller to ResetPasswordView
 └── views/
     ├── LoginView.tsx                   login UI + form value types
     ├── RegisterView.tsx                registration UI + form value types
-    └── PasswordRecoveryView.tsx        recovery UI + form value types
+    ├── PasswordRecoveryView.tsx        recovery UI + form value types
+    └── ResetPasswordView.tsx           new-password UI + form value types
 ```
 
 There is no `index.ts` barrel in this feature. Imports are direct and explicit.
@@ -143,8 +153,8 @@ Important details:
 - The route `title` is route metadata. On a bare page there is no top bar, so
   the title is not displayed by the shell.
 - Bare routes have no `nav`, so they never appear in the sidebar.
-- The route ids are `login`, `register`, and `forgot-password`. Route ids must
-  be unique across the whole app.
+- The route ids are `login`, `register`, `forgot-password`, and
+  `reset-password`. Route ids must be unique across the whole app.
 
 Flow for a direct visit to `/login`:
 
@@ -218,11 +228,10 @@ The `use*Controller.ts` hooks own:
 - validation errors;
 - the submitting flag;
 - status/countdown state where needed;
-- API calls and navigation;
-- temporary `console.log` calls (recovery only).
+- API calls and navigation.
 
-They are plain React hooks. Replacing a temporary action with a real API call
-does not require changing the view.
+They are plain React hooks. Changing an API call or a redirect does not require
+changing the view.
 
 ### View
 
@@ -276,9 +285,10 @@ view calls onSubmit()
         ↓
 controller handleSubmit runs
         ↓
-registration: validate, call API, set errors/isSubmitting, navigate
+registration: validate, call API, auto-login, store session, navigate
 login: validate, call API, store session, navigate
-recovery (temporary): console.log(...)
+recovery: validate, request reset email, show sent state / countdown
+reset: read recovery token, validate, call API, show success or invalid state
 ```
 
 All forms use `noValidate` and call `preventDefault()`. Native HTML validation
@@ -287,7 +297,7 @@ is therefore disabled; validation must be implemented in the controllers. The
 
 ## The shared banner
 
-`components/AuthBanner.tsx` is the left-side brand panel used by all three
+`components/AuthBanner.tsx` is the left-side brand panel used by all four
 screens. It is an `<aside>` that is hidden below the `lg` breakpoint and shown
 as a full-height column from `lg` upward.
 
@@ -457,18 +467,22 @@ design:
 - Invalid forms show inline errors and send no request.
 - A valid form calls `registerAccount()` through `controllers/useRegisterController.ts`.
 - `isSubmitting` disables the submit button while the request runs.
-- On success, the controller shows an “Account created” toast and navigates to
-  `/login`.
+- On success, the controller immediately calls `loginAccount()` with the same
+  email and password, stores the returned session through `AuthProvider`, shows
+  an “Account created” toast, and opens the role dashboard. The user does not
+  have to sign in again.
+- If the automatic sign-in fails after the club was created, the account is
+  still kept and the user is sent to `/login` with a “Please sign in” message.
 - A `409` response sets an inline error on `email`; other request failures show
   an error toast.
 - “Sign in” navigates to `/login`.
-- Registration does not sign the user in automatically because the endpoint
-  does not return session tokens.
 
 **Registration API**
 
 - HTTP code lives in `features/auth/api.ts`.
 - `registerAccount()` sends the snake_case body to `POST /auth/register`.
+- `loginAccount()` then sends the same email/password to `POST /auth/login`
+  because the register endpoint does not return session tokens.
 - The payload omits `confirmPassword` and `acceptedTerms`.
 - FastAPI errors become an `AuthApiError` that keeps the HTTP status for the
   controller.
@@ -483,8 +497,10 @@ design:
 
 **Current limitations**
 
-- Registration does not create a session or sign the user in automatically; it
-  redirects to `/login`.
+- Auto-login adds a second request (`POST /auth/login`) after registration; a
+  backend response that includes the session would remove it later.
+- Auto-login stores the session for the current tab (the registration screen has
+  no “remember me” option).
 - “Terms of Service” and “Privacy Policy” are styled text, not real links.
 - “Contact support” is plain text, not a link.
 - Backend `422` field errors are shown as a toast rather than mapped back to
@@ -517,6 +533,7 @@ values: {
 }
 errors: {
 }
+formError: "";
 isSubmitting: false;
 status: "form";
 secondsLeft: 0;
@@ -529,10 +546,13 @@ Submitting the form:
 1. If `values.email.trim()` is empty, sets
    `errors.email = "Enter the email linked to your account."` and stays on the
    form.
-2. Otherwise clears errors.
-3. Sets `secondsLeft` to `48`.
-4. Switches `status` to `"sent"`.
-5. Logs `Password reset requested for <email>`.
+2. If the email has an invalid shape or is too long, sets an inline email error.
+3. Otherwise sets `isSubmitting`, calls `forgotPassword({ email })` from
+   `features/auth/api.ts` (`POST /auth/forgot-password`), and waits for the
+   backend.
+4. On success, sets `secondsLeft` to `48` and switches `status` to `"sent"`.
+   The backend always returns the same generic message, so the screen never
+   reveals whether the email exists.
 
 Confirmation state:
 
@@ -540,10 +560,16 @@ Confirmation state:
   `<email>`, a password reset link has been sent.”
 - Shows “Resend in 00:48” while the countdown is above zero.
 - When the countdown reaches zero, shows the “Resend link” button.
-- Resending sets `secondsLeft` back to `48` and logs “Clicked on Resend link”.
-  The controller also guards against resending while `secondsLeft > 0`, even
-  though the button is hidden during that time.
-- “Back to sign in” logs a message and navigates to `/login`.
+- Resending calls the same endpoint again, then sets `secondsLeft` back to
+  `48`. The controller guards against resending while `secondsLeft > 0` or a
+  request is running.
+- “Back to sign in” navigates to `/login`.
+
+Error handling:
+
+- `422` sets an inline `email` error.
+- `429` shows a form-level error (“Too many reset requests…”).
+- Network and other failures show an error toast.
 
 Countdown implementation:
 
@@ -561,11 +587,89 @@ Countdown implementation:
 
 **Current limitations**
 
-- Only an empty-email check exists. The email format is not validated.
-- No email is actually sent.
-- The 30-minute expiry text and 48-second resend delay are UI-only values.
-- No route exists yet for the reset link landing page / new-password form.
-- `isSubmitting` is always `false`.
+- The generic success text hides whether the email is registered, by design.
+- The “30 minutes” text is Supabase’s link lifetime, not a value set by this
+  screen; the 48-second resend delay is client-side only.
+- The backend does not store a custom token; it validates the Supabase recovery
+  token and updates the password.
+
+### Reset password (`/reset-password`)
+
+**Files**
+
+- Route: `routes.tsx` → `id: "reset-password"`
+- Container: `pages/ResetPasswordPage.tsx`
+- View: `views/ResetPasswordView.tsx`
+- Controller: `controllers/useResetPasswordController.ts`
+
+**How the link arrives**
+
+`POST /auth/forgot-password` asks Supabase to send a recovery email whose
+`redirect_to` is `${FRONTEND_URL}/reset-password`. Supabase appends the recovery
+token to the redirect as a URL fragment:
+
+```text
+http://localhost:5173/reset-password#access_token=...&type=recovery
+```
+
+The controller reads `access_token` from `window.location.hash` (with a query
+string fallback), keeps it in memory, then removes it from the address bar with a
+replace navigation. The token is short-lived and is sent to
+`POST /auth/reset-password` in the request body.
+
+**Three states**
+
+`ResetPasswordStatus` is one of:
+
+| Status    | What is shown                                                    |
+| --------- | ---------------------------------------------------------------- |
+| `"form"`  | New-password and confirmation fields, plus “Update password”.    |
+| `"success"` | “Password updated” panel with a “Back to sign in” button.       |
+| `"invalid"` | “This link can’t be used” panel with “Request a new link”.      |
+
+If no token is present when the page loads, it starts in the `"invalid"` state.
+
+**Initial values and state**
+
+```ts
+values: {
+  password: "";
+  confirmPassword: "";
+}
+errors: {
+}
+formError: "";
+isSubmitting: false;
+status: "form"; // "invalid" when no recovery token is found
+```
+
+**Behaviour**
+
+- Validation reuses the shared `validatePassword` helper from
+  `features/auth/passwordRules.ts`: required, 8–72 characters, uppercase letter,
+  number, and symbol. The confirmation must match.
+- Invalid forms show inline errors and send no request.
+- A valid form sets `isSubmitting` and calls `resetPassword({ access_token,
+  password })` (`POST /auth/reset-password`).
+- Success switches to the `"success"` state and shows a success toast.
+- `400` (expired or invalid token) switches to `"invalid"`.
+- `422` shows a form-level error; network and other failures show an error toast.
+- “Request a new link” navigates to `/forgot-password`; “Back to sign in”
+  navigates to `/login`.
+
+**Layout**
+
+- Same full-screen grid and `AuthBanner` as the other auth screens.
+- Form column is `max-w-xl`.
+- The two password controls have show/hide buttons and the same password
+  checklist as registration.
+- The success and invalid states reuse the success/danger tone tokens.
+
+**Current limitations**
+
+- There is no automatic sign-in after a reset; the user returns to `/login`.
+- If an already signed-in user opens a recovery link, the app shell redirects
+  them to their dashboard before the reset form can be used.
 
 ## Navigation map
 
@@ -577,18 +681,19 @@ Countdown implementation:
 
      │ “Forgot password?”
      ▼
- /forgot-password
-     │
-     │ “Back to sign in”
-     └──────────────────────────────────▶ /login
+ /forgot-password ───── recovery email ─────▶ /reset-password#access_token=...
+     │                                              │
+     │ “Back to sign in”                            │ success / “Back to sign in”
+     └──────────────────────────────────────────────┴──────────▶ /login
 ```
 
 - Navigation is done with `useNavigate()` from
   `app/router/useRouter`, so it stays inside the SPA.
 - The links are `<button>` elements, not `<a>` or `Link`, because they trigger
   actions/navigation from a form page. They are keyboard accessible.
-- Successful registration navigates to `/login`; successful sign-in navigates
-  to the account's dashboard; password-reset submission still does not navigate.
+- Successful registration auto-signs the user in and navigates to their
+  dashboard. Successful sign-in navigates to the account's dashboard. Successful
+  password reset shows the success state and links back to `/login`.
 
 ## Controller contracts
 
@@ -598,8 +703,8 @@ Each controller returns a typed object consumed by its page. Common fields:
 | ------------------- | -------------------------------- | --------------------------------------------------------------- |
 | `values`            | screen-specific form values      | Current field values.                                           |
 | `errors`            | `Partial<Record<Field, string>>` | Validation messages per field.                                  |
-| `formError`         | `string`                         | Server error for the whole form (login only).                   |
-| `isSubmitting`      | `boolean`                        | Drives the loading button; login and registration set it during the API call. |
+| `formError`         | `string`                         | Server error for the whole form (login, recovery, reset).       |
+| `isSubmitting`      | `boolean`                        | Drives the loading button while an API call runs.               |
 | `handleFieldChange` | generic function                 | Updates one field and keeps the other values.                   |
 
 Screen-specific additions:
@@ -608,7 +713,8 @@ Screen-specific additions:
 | ------------------------------- | ----------------------------------------------------------------------------- |
 | `useLoginController`            | `formError`, `handleSubmit`, `handleCreateAccount`, `handleForgotPassword`    |
 | `useRegisterController`         | `handleSubmit`, `handleSignIn`                                                |
-| `usePasswordRecoveryController` | `status`, `secondsLeft`, `handleSubmit`, `handleResend`, `handleBackToSignIn` |
+| `usePasswordRecoveryController` | `formError`, `status`, `secondsLeft`, `handleSubmit`, `handleResend`, `handleBackToSignIn` |
+| `useResetPasswordController`    | `formError`, `status`, `handleSubmit`, `handleRequestNewLink`, `handleBackToSignIn` |
 
 The generic field-change signature keeps types safe. For example:
 
@@ -710,15 +816,19 @@ format, password rules and terms acceptance actually block submission.
 - Each page creates its controller state when the page mounts.
 - Values, errors, recovery status and countdown are **not** persisted. Leaving
   the page and coming back resets the form.
-- Login and registration call the backend. Login stores the returned session in
-  `AuthProvider`, which restores it on reload and clears it on sign-out.
+- Login calls the backend and stores the returned session in `AuthProvider`,
+  which restores it on reload and clears it on sign-out. Registration uses the
+  same store after its automatic sign-in.
 - “Remember me” chooses `localStorage`; otherwise the session uses
-  `sessionStorage`. Expired stored sessions are discarded on load.
+  `sessionStorage`. Expired stored sessions are discarded on load. Registration
+  auto-login uses the per-tab `sessionStorage`.
 - The recovery countdown uses `window.setInterval` inside `useEffect` and clears
   it on cleanup, so StrictMode double-mounting in development does not leave
   duplicate intervals behind.
-- Login and registration set `isSubmitting` while the API call runs, then either
-  set errors or navigate.
+- Forgot-password, reset-password, login, and registration set `isSubmitting`
+  while their API calls run, then either set errors, change status, or navigate.
+- The reset-password controller reads the recovery token once, stores it in
+  memory for the submit call, and removes it from the visible URL.
 
 ## Account context types
 
@@ -749,7 +859,8 @@ To add a new auth screen:
    - Define `INITIAL_VALUES`.
    - Add `useState` for values, errors and submitting.
    - Return a typed controller object.
-   - For temporary UI work, log actions with `console.log`.
+   - Put the API call and navigation here, with `try/finally` around the
+     submitting flag.
 3. **Create the page container** in `pages/NewPage.tsx`.
    - Call the controller.
    - Pass its state and handlers to the view.
@@ -781,54 +892,48 @@ To add a field to an existing screen:
 
 ## Connecting real authentication later
 
-The controllers are the integration point. The views should not need layout
-changes.
+All public auth screens are connected. The controllers are the integration
+point; the views should not need layout changes.
 
-Recommended steps for each controller:
+Checklist for a new auth screen or endpoint:
 
-1. Replace the `console.log` with a real service/API call.
+1. Add the request/response types and HTTP function in `features/auth/api.ts`.
 2. Set `isSubmitting = true` before the call.
-3. On success, navigate to the appropriate app page or show the recovery
-   confirmation state.
+3. On success, navigate to the appropriate page or switch to a confirmation
+   state.
 4. On failure, set `errors` using the same field names the views already read,
-   or add a form-level error if needed.
+   or add a form-level error if needed. Map known statuses (`401`, `403`, `409`,
+   `422`, `429`) and use a toast for network errors.
 5. Use `try/finally` so `isSubmitting` is reset even when the request fails.
-6. Remove temporary logs that print passwords or full payloads.
+6. Never log passwords, tokens, or full payloads.
 
-Specific work still needed:
+Remaining authentication work:
 
-- **Login:** connected to `POST /auth/login` with validation, session storage,
-  remember-me persistence, dashboard redirect, and sign-out. Token refresh is
-  still pending.
-- **Registration:** connected to `POST /auth/register` with full client
-  validation, loading state, duplicate-email handling, success toast, and a
-  redirect to login. Auto-login/session wiring remains.
-- **Password recovery:** validate email format, call the reset endpoint, and
-  add the route/page that handles the emailed reset link and sets a new
-  password.
-- **Legal links:** replace the terms/privacy text with real links.
-- **Route protection:** the app now redirects signed-out users away from app
-  pages, but client-side routing is not security. The backend must enforce
-  access, and the full role-based route guard remains a later task.
+- **Token refresh:** expired stored sessions are cleared on load; refresh is not
+  implemented yet.
+- **Route protection:** the app redirects signed-out users away from app pages,
+  but client-side routing is not security. The backend must enforce access, and
+  the full role-based route guard remains a later task.
 - **API authorization:** attach the stored access token to protected API calls
   when those features are wired to the session.
+- **Legal links:** replace the terms/privacy text with real links.
 
 ## Current limitations
 
 Summary of what is intentionally temporary:
 
-- Login and registration are connected; password recovery is still UI-only.
+- Login, registration, forgot-password, and reset-password are connected.
+- Registration auto-logs in with a second `POST /auth/login` request because the
+  register endpoint does not return a session.
+- Reset-password does not sign the user in; it returns them to `/login`.
 - There is a shared session and basic signed-in/signed-out gate, but no full
   role-based route guard or authorization wiring yet.
 - Token refresh is not implemented; expired stored sessions are cleared on load.
-- Password recovery only checks for an empty email and does not send an email or
-  have a reset-link page.
-- Registration does not auto-login; it redirects to `/login`.
 - Terms/privacy links and support contact are not real links.
 - The events feature still uses its development identity and does not attach the
   access token.
 - The password checklist is informational while typing; rules are enforced on
-  registration submit.
+  registration and reset submit.
 - `accountContext.ts` is present but not wired into these screens.
 
 ## Verifying the feature
@@ -842,55 +947,66 @@ npm run build
 
 Manual checks:
 
-1. Open `/login`, `/register`, and `/forgot-password` directly.
-2. Confirm the sidebar and top bar are absent on all three pages.
+1. Open `/login`, `/register`, `/forgot-password`, and `/reset-password`
+   directly.
+2. Confirm the sidebar and top bar are absent on all four pages.
 3. Confirm the banner is hidden on narrow screens and visible from `lg`.
 4. Use each cross-link:
    - login → register;
    - login → forgot password;
    - register → login;
-   - forgot password → login.
+   - forgot password → login;
+   - reset password success/invalid → sign in, and invalid → request new link.
 5. Type into each field and confirm values stay in the form.
-6. Toggle password visibility on login.
+6. Toggle password visibility on login and on both reset-password fields.
 7. With the backend and local Supabase running, submit a valid registration and
-   confirm the loading state, success toast, and redirect to `/login`.
-8. Register again with the same email and confirm the inline email error.
-9. Submit invalid registration data and confirm inline errors block the
-   request.
-10. Stop the backend and submit a valid registration form; confirm the friendly
+   confirm the loading state, success toast, and automatic redirect to the new
+   account’s dashboard (no `/login` stop).
+8. Reload the dashboard and confirm the new session is restored.
+9. Register again with the same email and confirm the inline email error.
+10. Submit invalid registration data and confirm inline errors block the
+    request.
+11. Stop the backend and submit a valid registration form; confirm the friendly
     error toast.
-11. On login, submit invalid fields and confirm inline errors block the request.
-12. Submit a wrong password and confirm the inline form error.
-13. Sign in as an Admin and confirm the toast and redirect to
+12. On login, submit invalid fields and confirm inline errors block the request.
+13. Submit a wrong password and confirm the inline form error.
+14. Sign in as an Admin and confirm the toast and redirect to
     `/<club_id>/dashboard`.
-14. Sign in as a Department Leader and confirm the redirect to
+15. Sign in as a Department Leader and confirm the redirect to
     `/<club_id>/<department_id>/dashboard`.
-15. Reload after signing in and confirm the session is restored. Repeat with
+16. Reload after signing in and confirm the session is restored. Repeat with
     “Remember me” checked and unchecked; check `localStorage` and
     `sessionStorage` in DevTools.
-16. Open a protected address while signed out and confirm the redirect to
+17. Open a protected address while signed out and confirm the redirect to
     `/login`. Open `/login` while signed in and confirm the redirect back to the
     dashboard.
-17. Click “Sign out” and confirm both storage areas are cleared and `/login`
+18. Click “Sign out” and confirm both storage areas are cleared and `/login`
     opens.
-18. On password recovery, submit an empty email and confirm the inline error.
-19. Submit a non-empty email and confirm the sent state and 48-second
-    countdown.
-20. Wait for the countdown to reach zero and confirm “Resend link” appears;
-    click it and confirm the countdown restarts.
-21. Toggle light/dark theme (from the app shell / theme hook) and confirm all
+19. On password recovery, submit an empty email and an invalid email; confirm
+    the inline errors block the request.
+20. Submit a valid email and confirm the sent state and 48-second countdown.
+    Confirm the backend receives `POST /auth/forgot-password`.
+21. Wait for the countdown to reach zero and confirm “Resend link” appears;
+    click it and confirm the countdown restarts and the endpoint is called
+    again.
+22. Open the recovery email link and confirm `/reset-password` loads with the
+    new-password form and that the token disappears from the address bar.
+23. Submit weak/mismatched passwords and confirm inline errors block the
+    request. Submit a valid password and confirm the success state.
+24. Sign in with the new password and confirm the old password no longer works.
+25. Reopen the used/expired link and confirm the invalid state and “Request a
+    new link”.
+26. Toggle light/dark theme (from the app shell / theme hook) and confirm all
     auth colours update through tokens.
-22. Tab through the forms and confirm labels, hints, errors and focus rings are
+27. Tab through the forms and confirm labels, hints, errors and focus rings are
     visible and keyboard navigation works.
 
-Registration and login no longer log the payload. Use the browser Network tab to
-confirm the request bodies and targets (`POST /auth/register`,
-`POST /auth/login`).
+No auth controller logs payloads. Use the browser Network tab to confirm the
+request bodies and targets:
 
-Expected temporary console messages for password recovery:
-
-| Action                     | Message                                |
-| -------------------------- | -------------------------------------- |
-| Recovery submit            | `Password reset requested for <email>` |
-| Recovery “Resend link”     | `Clicked on Resend link`               |
-| Recovery “Back to sign in” | `Clicked on Back to sign in`           |
+| Action              | Request                        |
+| ------------------- | ------------------------------ |
+| Create account      | `POST /auth/register` then `POST /auth/login` |
+| Sign in             | `POST /auth/login`             |
+| Forgot password     | `POST /auth/forgot-password`   |
+| Reset password      | `POST /auth/reset-password`    |

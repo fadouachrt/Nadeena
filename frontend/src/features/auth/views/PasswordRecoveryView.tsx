@@ -24,6 +24,8 @@ export interface PasswordRecoveryViewProps {
   values: PasswordRecoveryFormValues;
   /** Validation messages per field. */
   errors?: Partial<Record<PasswordRecoveryField, string>>;
+  /** Error from the server that applies to the whole form. */
+  formError?: string;
   /** True while the reset request is running. */
   isSubmitting?: boolean;
   /** Which part of the page is shown. */
@@ -57,6 +59,7 @@ function formatCountdown(totalSeconds: number): string {
 export function PasswordRecoveryView({
   values,
   errors = {},
+  formError = "",
   isSubmitting = false,
   status,
   secondsLeft = 0,
@@ -118,6 +121,15 @@ export function PasswordRecoveryView({
                   onChange={(event) => onFieldChange("email", event.target.value)}
                 />
 
+                {formError && (
+                  <p
+                    role="alert"
+                    className="rounded-ui-md bg-ui-tone-danger-bg px-4 py-3 text-sm leading-relaxed text-ui-tone-danger-fg"
+                  >
+                    {formError}
+                  </p>
+                )}
+
                 <Button type="submit" size="lg" loading={isSubmitting} className="w-full">
                   Send reset link
                 </Button>
@@ -171,13 +183,27 @@ export function PasswordRecoveryView({
                   The link expires in 30 minutes. Check your spam folder if you don’t see it.
                 </p>
 
+                {formError && (
+                  <p
+                    role="alert"
+                    className="mt-4 rounded-ui-md bg-ui-tone-danger-bg px-4 py-3 text-sm leading-relaxed text-ui-tone-danger-fg"
+                  >
+                    {formError}
+                  </p>
+                )}
+
                 <div className="mt-6">
                   {secondsLeft > 0 ? (
                     <p className="text-sm font-medium text-ui-text-muted">
                       Resend in {formatCountdown(secondsLeft)}
                     </p>
                   ) : (
-                    <Button type="button" variant="secondary" onClick={() => onResend?.()}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      loading={isSubmitting}
+                      onClick={() => onResend?.()}
+                    >
                       Resend link
                     </Button>
                   )}

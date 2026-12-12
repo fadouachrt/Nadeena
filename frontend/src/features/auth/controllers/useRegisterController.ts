@@ -1,7 +1,10 @@
 import { useState } from "react";
+import { getHomePath } from "../../../app/session";
 import { useNavigate } from "../../../app/router/useRouter";
 import { useToast } from "../../../shared/ui";
-import { AuthApiError, registerAccount } from "../api";
+import { useAuth } from "../AuthProvider";
+import { AuthApiError, loginAccount, registerAccount } from "../api";
+import { validatePassword } from "../passwordRules";
 import type { RegisterField, RegisterFormValues } from "../views/RegisterView";
 
 /** Values of an empty registration form. The first Admin is a President by default. */
@@ -83,18 +86,9 @@ function validateRegisterForm(values: RegisterFormValues): RegisterErrors {
     errors.email = "Email must be 255 characters or fewer.";
   }
 
-  if (!password) {
-    errors.password = "Create a password.";
-  } else if (password.length < 8) {
-    errors.password = "Password must be at least 8 characters.";
-  } else if (password.length > 72) {
-    errors.password = "Password must be 72 characters or fewer.";
-  } else if (!/[A-Z]/.test(password)) {
-    errors.password = "Password must contain an uppercase letter.";
-  } else if (!/\d/.test(password)) {
-    errors.password = "Password must contain a number.";
-  } else if (!/[^A-Za-z0-9]/.test(password)) {
-    errors.password = "Password must contain a symbol.";
+  const passwordError = validatePassword(password);
+  if (passwordError) {
+    errors.password = passwordError;
   }
 
   if (!values.confirmPassword) {
@@ -123,6 +117,7 @@ export function useRegisterController(): RegisterController {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
   const toast = useToast();
+  const { signIn } = useAuth();
 
   /** Update one field and clear its old error. */
   function handleFieldChange<K extends RegisterField>(
@@ -138,13 +133,16 @@ export function useRegisterController(): RegisterController {
     });
   }
 
-  /** Validate, create the club, then redirect to sign in. */
+  /** Validate, create the club, then sign the new Admin in automatically. */
   async function handleSubmit() {
     if (isSubmitting) return;
 
     const nextErrors = validateRegisterForm(values);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
+
+    const email = values.email.trim();
+    const password = values.password;
 
     setIsSubmitting(true);
     try {
@@ -153,13 +151,9 @@ export function useRegisterController(): RegisterController {
         club_description: values.clubDescription.trim() || null,
         position: values.position,
         full_name: values.fullName.trim(),
-        email: values.email.trim(),
-        password: values.password,
+        email,
+        password,
       });
-      toast.success("Club created. Sign in with your new account.", {
-        title: "Account created",
-      });
-      navigate("/login");
     } catch (error) {
       if (error instanceof AuthApiError && error.status === 409) {
         setErrors({ email: error.message });
@@ -171,6 +165,22 @@ export function useRegisterController(): RegisterController {
           { title: "Registration failed" },
         );
       }
+      setIsSubmitting(false);
+      return;
+    }
+
+    // The register endpoint does not return tokens, so sign in with the same
+    // credentials to open the dashboard instead of sending the user to /login.
+    try {
+      const result = await loginAccount({ email, password });
+      signIn(result, false);
+      toast.success(`Welcome, ${result.full_name}.`, { title: "Account created" });
+      navigate(getHomePath(result), { replace: true });
+    } catch {
+      toast.success("Club created. Sign in with your new account.", {
+        title: "Account created",
+      });
+      navigate("/login", { replace: true });
     } finally {
       setIsSubmitting(false);
     }

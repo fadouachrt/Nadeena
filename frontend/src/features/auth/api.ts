@@ -43,6 +43,27 @@ export interface LoginResponse {
   session: AuthSession;
 }
 
+/** Body sent to POST /auth/forgot-password. */
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+/** Result of POST /auth/forgot-password. */
+export interface ForgotPasswordResponse {
+  message: string;
+}
+
+/** Body sent to POST /auth/reset-password. */
+export interface ResetPasswordPayload {
+  access_token: string;
+  password: string;
+}
+
+/** Result of POST /auth/reset-password. */
+export interface ResetPasswordResponse {
+  message: string;
+}
+
 /** Error returned by the auth API, with the HTTP status kept for form mapping. */
 export class AuthApiError extends Error {
   readonly status: number;
@@ -129,4 +150,37 @@ export function registerAccount(
  */
 export function loginAccount(payload: LoginPayload): Promise<LoginResponse> {
   return postJson<LoginResponse>("/auth/login", payload);
+}
+
+/**
+ * Ask the backend to email a password recovery link for an address.
+ *
+ * The response is generic, so the UI must not reveal whether the email exists.
+ *
+ * Example:
+ * ```
+ *   await forgotPassword({ email: "ines@university.edu" });
+ * ```
+ */
+export function forgotPassword(
+  payload: ForgotPasswordPayload,
+): Promise<ForgotPasswordResponse> {
+  return postJson<ForgotPasswordResponse>("/auth/forgot-password", payload);
+}
+
+/**
+ * Set a new password using the access token from the Supabase recovery link.
+ *
+ * Example:
+ * ```
+ *   await resetPassword({
+ *     access_token: "eyJhbGciOi...",
+ *     password: "NewStrongPass1!",
+ *   });
+ * ```
+ */
+export function resetPassword(
+  payload: ResetPasswordPayload,
+): Promise<ResetPasswordResponse> {
+  return postJson<ResetPasswordResponse>("/auth/reset-password", payload);
 }

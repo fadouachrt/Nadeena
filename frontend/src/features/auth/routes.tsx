@@ -30,4 +30,11 @@ export default defineRoutes([
     layout: "bare",
     component: lazy(() => import("./pages/PasswordRecoveryPage")),
   },
+  {
+    id: "reset-password",
+    path: "/reset-password",
+    title: "Reset password",
+    layout: "bare",
+    component: lazy(() => import("./pages/ResetPasswordPage")),
+  },
 ]);
