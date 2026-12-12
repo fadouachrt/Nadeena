@@ -1,15 +1,26 @@
 import { ToastProvider } from './shared/ui'
 import { AppShell } from './app/AppShell'
-import { getDevAccount } from './app/session'
+import { AuthProvider, useAuth } from './features/auth/AuthProvider'
+import { SignOutButton } from './features/auth/components/SignOutButton'
 
-// The account is a development stub until real login exists (P1-02 / P1-03).
-// Then replace it with the account of the logged-in user.
-const account = getDevAccount()
+// The session is restored by AuthProvider and passed to the shell as the real account.
+function AppContent() {
+  const { user } = useAuth()
+
+  return (
+    <AppShell
+      account={user}
+      topbarEnd={user ? <SignOutButton /> : undefined}
+    />
+  )
+}
 
 function App() {
   return (
     <ToastProvider>
-      <AppShell account={account} />
+      <AuthProvider>
+        <AppContent />
+      </AuthProvider>
     </ToastProvider>
   )
 }

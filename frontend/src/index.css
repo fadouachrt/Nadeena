@@ -1,8 +1,10 @@
 /*
  * Global base styles. The colours and fonts come from the design tokens in
- * shared/ui/styles/tokens.css (loaded by shared/ui/ui.css before this file).
+ * shared/ui/styles/tokens.css, imported below inside the Tailwind import graph
+ * so its `@theme inline` bindings generate utilities.
  */
-
+@import "tailwindcss";
+@import "./shared/ui/styles/tokens.css";
 *,
 *::before,
 *::after {

@@ -10,6 +10,56 @@
  * database (departments.calendar_color) and are passed in by the pages.
  */
 
+/*
+ * Tailwind theme bindings.
+ *
+ * `@theme inline` turns the CSS variables above into Tailwind utility names,
+ * so pages write `text-ui-text` / `bg-ui-surface` instead of the long
+ * `text-[var(--ui-text)]` / `bg-[var(--ui-surface)]` form.
+ * `inline` keeps the runtime variable (needed for light/dark switching).
+ */
+@theme inline {
+  /* Surfaces and text */
+  --color-ui-bg: var(--ui-bg);
+  --color-ui-surface: var(--ui-surface);
+  --color-ui-surface-2: var(--ui-surface-2);
+  --color-ui-border: var(--ui-border);
+  --color-ui-border-strong: var(--ui-border-strong);
+  --color-ui-text: var(--ui-text);
+  --color-ui-text-muted: var(--ui-text-muted);
+  --color-ui-overlay: var(--ui-overlay);
+
+  /* Actions */
+  --color-ui-primary: var(--ui-primary);
+  --color-ui-primary-hover: var(--ui-primary-hover);
+  --color-ui-primary-contrast: var(--ui-primary-contrast);
+  --color-ui-danger: var(--ui-danger);
+  --color-ui-danger-hover: var(--ui-danger-hover);
+  --color-ui-danger-contrast: var(--ui-danger-contrast);
+  --color-ui-focus: var(--ui-focus);
+
+  /* Feedback tones */
+  --color-ui-tone-neutral-bg: var(--ui-tone-neutral-bg);
+  --color-ui-tone-neutral-fg: var(--ui-tone-neutral-fg);
+  --color-ui-tone-info-bg: var(--ui-tone-info-bg);
+  --color-ui-tone-info-fg: var(--ui-tone-info-fg);
+  --color-ui-tone-accent-bg: var(--ui-tone-accent-bg);
+  --color-ui-tone-accent-fg: var(--ui-tone-accent-fg);
+  --color-ui-tone-success-bg: var(--ui-tone-success-bg);
+  --color-ui-tone-success-fg: var(--ui-tone-success-fg);
+  --color-ui-tone-warning-bg: var(--ui-tone-warning-bg);
+  --color-ui-tone-warning-fg: var(--ui-tone-warning-fg);
+  --color-ui-tone-danger-bg: var(--ui-tone-danger-bg);
+  --color-ui-tone-danger-fg: var(--ui-tone-danger-fg);
+
+  /* Shape and depth */
+  --radius-ui-sm: var(--ui-radius-sm);
+  --radius-ui-md: var(--ui-radius-md);
+  --radius-ui-lg: var(--ui-radius-lg);
+  --shadow-ui-sm: var(--ui-shadow-sm);
+  --shadow-ui-lg: var(--ui-shadow-lg);
+}
+
 :root {
   color-scheme: light;
 
