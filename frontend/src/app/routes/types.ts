@@ -40,6 +40,8 @@ export interface FeatureRoute {
   title?: string;
   /** Temporary page owned by the shell; replaced by a real route with the same id or path. */
   placeholder?: boolean;
+  /** Layout of the page: "shell" (sidebar + top bar) or "bare" (full screen, no shell). Default: "shell". */
+  layout?: "bare" | "shell";
 }
 
 /** Helper for `routes.tsx` files: gives you type checking and auto-completion. */
