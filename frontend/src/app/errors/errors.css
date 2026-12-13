@@ -1,0 +1,59 @@
+/*
+ * Error pages (403, 404, error, sign-in required). Built from the UI kit tokens:
+ * a card (12px radius, 1px border) with a small code badge, a title, a message and actions.
+ */
+
+.app-standalone {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: var(--ui-space-4);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}
+
+.app-error {
+  box-sizing: border-box;
+  width: min(100%, 32rem);
+  margin-inline: auto;
+  margin-block: var(--ui-space-6);
+  padding: var(--ui-space-6) var(--ui-space-5);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+}
+
+.app-error__code {
+  display: inline-block;
+  margin: 0 0 var(--ui-space-3);
+  padding: 0.1875rem var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-tone-accent-bg);
+  color: var(--ui-tone-accent-fg);
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.app-error__details {
+  margin-block-start: var(--ui-space-4);
+  color: var(--ui-text-muted);
+  font-size: var(--ui-text-sm);
+}
+
+.app-error__details pre {
+  margin: var(--ui-space-2) 0 0;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  font-family: var(--ui-font-mono);
+}
+
+.app-error__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  margin-block-start: var(--ui-space-5);
+}
+
+/* A link that looks like a kit button */
+.app-error__actions a { text-decoration: none; }
