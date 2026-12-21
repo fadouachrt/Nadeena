@@ -5,7 +5,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.routers import event_lifecycle, event_tasks, events, finance
 
-
 app = FastAPI()
 cors_origins = [
     origin.strip()

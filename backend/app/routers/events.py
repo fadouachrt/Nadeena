@@ -5,7 +5,7 @@ Wire `get_db` and `get_current_user` to the real ones from P1-01 / P4-03.
 """
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -26,13 +26,13 @@ EventStatus = Literal[
 
 
 # Re-exported on purpose: event_lifecycle.py and event_tasks.py import them from here
-from app.deps import CurrentUser, get_current_user, get_db  # noqa: E402,F401
+from app.deps import CurrentUser, get_current_user, get_db
 
 
 # ---------- schemas ----------
 class EventSuggest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: Optional[str] = None
+    description: str | None = None
     start_time: datetime
     end_time: datetime
     requested_budget: Decimal = Field(default=Decimal("0.00"), ge=0)
@@ -115,9 +115,9 @@ def suggest_event(
 @router.get("")
 def list_events(
     club_id: UUID,
-    date_from: Optional[datetime] = Query(default=None, alias="from"),
-    date_to: Optional[datetime] = Query(default=None, alias="to"),
-    status: Optional[EventStatus] = Query(default=None),
+    date_from: datetime | None = Query(default=None, alias="from"),
+    date_to: datetime | None = Query(default=None, alias="to"),
+    status: EventStatus | None = Query(default=None),
     user: CurrentUser = Depends(get_current_user),
     db: Client = Depends(get_db),
 ):

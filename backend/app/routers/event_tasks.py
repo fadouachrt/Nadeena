@@ -3,7 +3,7 @@
 Depends on P2-01 (events.py). Only an Admin or the organizing Leader
 (leader of the event's department) can use these endpoints.
 """
-from typing import Literal, Optional
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -27,7 +27,7 @@ CLOSED_EVENT_STATUSES = ("rejected", "cancelled")
 # ---------- schemas ----------
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: Optional[str] = None
+    description: str | None = None
 
     @field_validator("title")
     @classmethod

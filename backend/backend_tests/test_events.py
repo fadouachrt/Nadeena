@@ -1,5 +1,5 @@
 """P2-F01 / P2-F04 tests: event suggestion, listing, details, finance hiding, and club/department isolation."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -107,8 +107,8 @@ def test_suggest_rejects_whitespace_title():
     with pytest.raises(ValidationError):
         EventSuggest(
             title="   ",
-            start_time=datetime(2026, 5, 1, 10, 0, tzinfo=timezone.utc),
-            end_time=datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc),
+            start_time=datetime(2026, 5, 1, 10, 0, tzinfo=UTC),
+            end_time=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
             department_id=DEPT_A,
         )
 
@@ -117,8 +117,8 @@ def test_suggest_rejects_end_before_start():
     with pytest.raises(ValidationError):
         EventSuggest(
             title="Hackathon",
-            start_time=datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc),
-            end_time=datetime(2026, 5, 1, 10, 0, tzinfo=timezone.utc),
+            start_time=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
+            end_time=datetime(2026, 5, 1, 10, 0, tzinfo=UTC),
             department_id=DEPT_A,
         )
 
@@ -126,8 +126,8 @@ def test_suggest_rejects_end_before_start():
 def test_suggest_strips_title():
     body = EventSuggest(
         title="  Hackathon  ",
-        start_time=datetime(2026, 5, 1, 10, 0, tzinfo=timezone.utc),
-        end_time=datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc),
+        start_time=datetime(2026, 5, 1, 10, 0, tzinfo=UTC),
+        end_time=datetime(2026, 5, 1, 12, 0, tzinfo=UTC),
         department_id=DEPT_A,
     )
     assert body.title == "Hackathon"
