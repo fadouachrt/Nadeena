@@ -1,6 +1,5 @@
 import os
 from functools import lru_cache
-from typing import Optional
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException
@@ -12,7 +11,7 @@ class CurrentUser(BaseModel):
     account_id: UUID
     club_id: UUID
     role: str                      # "admin" | "department_leader"
-    department_id: Optional[UUID]  # taken from the linked roster_member
+    department_id: UUID | None  # taken from the linked roster_member
 
 
 @lru_cache

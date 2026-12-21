@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Literal, Optional, Protocol
+from typing import Literal, Protocol
 
 Role = Literal["admin", "department_leader"]
 
@@ -20,7 +20,7 @@ class AccountContext:
     role: Role
     """Role in the club: admin or department_leader."""
 
-    department_id: Optional[str]
+    department_id: str | None
     """Department ID from the linked roster member, or None."""
 
 
@@ -35,7 +35,7 @@ class ContextProvider(Protocol):
 class StubContextProvider:
     """Fake context provider used for testing before real login works."""
 
-    def __init__(self, context: Optional[AccountContext] = None) -> None:
+    def __init__(self, context: AccountContext | None = None) -> None:
         """Set a custom context or use default fake data."""
         self.context = context or AccountContext(
             user_id="user-1",
