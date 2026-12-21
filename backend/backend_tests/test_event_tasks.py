@@ -9,13 +9,13 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.auth.deps import CurrentUser
 from app.routers.event_tasks import (
     StatusBody,
     can_manage_tasks,
     ensure_member_in_club,
     load_event_for_management,
 )
-from app.routers.events import CurrentUser
 from backend_tests.helpers import make_admin, make_club, make_leader
 
 CLUB = make_club().id

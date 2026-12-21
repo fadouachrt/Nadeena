@@ -10,12 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from supabase import Client
 
-from app.routers.events import (
-    CurrentUser,
-    check_club_access,
-    get_current_user,
-    get_db,
-)
+from app.auth.deps import CurrentUser, get_current_user
+from app.shared import get_db
+from app.routers.events import check_club_access
 
 router = APIRouter(prefix="/clubs/{club_id}/events/{event_id}/tasks", tags=["tasks"])
 

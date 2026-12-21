@@ -8,13 +8,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 
-from app.routers.events import (
-    CurrentUser,
-    check_club_access,
-    clean,
-    get_current_user,
-    get_db,
-)
+from app.auth.deps import CurrentUser, get_current_user
+from app.routers.events import check_club_access, clean
+from app.shared import get_db
 
 router = APIRouter(prefix="/clubs/{club_id}/events/{event_id}", tags=["lifecycle"])
 

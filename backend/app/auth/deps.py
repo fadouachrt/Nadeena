@@ -1,23 +1,30 @@
+"""Authentication dependencies: auth client and current account context.
+
+Password sign-in/recovery uses an isolated Supabase client so a user session
+never mutates the shared service-role client. ``get_current_user`` resolves a
+Bearer token to the account that belongs to the club in the URL.
+"""
+
 import os
 from functools import lru_cache
-from typing import Optional
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, HTTPException, Security
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from supabase import Client, ClientOptions, create_client
 
+from app.shared import get_db
+
 
 class CurrentUser(BaseModel):
+    """Account context resolved from a bearer token for one club."""
+
     account_id: UUID
     club_id: UUID
-    role: str                      # "admin" | "department_leader"
-    department_id: Optional[UUID]  # taken from the linked roster_member
-
-
-@lru_cache
-def get_db() -> Client:
-    return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_KEY"])
+    role: str  # "admin" | "department_leader"
+    department_id: UUID | None  # taken from the linked roster_member
 
 
 @lru_cache
@@ -26,12 +33,12 @@ def get_auth_db() -> Client:
 
     Signing in saves a user session on the client and changes its Authorization
     header. Keeping a separate client prevents that session from affecting the
-    shared service-role client returned by `get_db`.
+    shared service-role client returned by ``get_db``.
 
     The implicit flow is required for password recovery: the recovery email
-    redirects to `${FRONTEND_URL}/reset-password#access_token=...`, which the
-    frontend sends back to `POST /auth/reset-password`. The default PKCE flow
-    would redirect with a `?code=` that can only be exchanged with a verifier
+    redirects to ``${FRONTEND_URL}/reset-password#access_token=...``, which the
+    frontend sends back to ``POST /auth/reset-password``. The default PKCE flow
+    would redirect with a ``?code=`` that can only be exchanged with a verifier
     kept on this server, so the browser could not complete the reset.
     """
     key = os.environ.get("SUPABASE_ANON_KEY", os.environ["SUPABASE_SERVICE_KEY"])
@@ -42,17 +49,28 @@ def get_auth_db() -> Client:
     )
 
 
+bearer_scheme = HTTPBearer(
+    scheme_name="SupabaseBearer",
+    bearerFormat="JWT",
+    auto_error=False,
+    description="Supabase access token from POST /auth/login (session.access_token).",
+)
+
+
 def get_current_user(
     club_id: UUID,  # read from the URL: /clubs/{club_id}/...
-    authorization: str = Header(default=""),
-    db: Client = Depends(get_db),
+    db: Annotated[Client, Depends(get_db)],
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None, Security(bearer_scheme)
+    ],
 ) -> CurrentUser:
-    if not authorization.lower().startswith("bearer "):
+    """Resolve the Bearer token to an account that belongs to ``club_id``."""
+    if credentials is None:
         raise HTTPException(401, "Missing token")
-    token = authorization[7:]
+    token = credentials.credentials
     try:
         auth_user_id = db.auth.get_user(token).user.id
-    except Exception:
+    except Exception:  # noqa: BLE001 - Supabase raises several token error types
         raise HTTPException(401, "Invalid or expired token")
 
     accounts = (

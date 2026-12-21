@@ -1,7 +1,6 @@
 """P2-01 - Events API: suggest, list by date range, get one.
 
 Stack: FastAPI + Supabase (supabase-py).
-Wire `get_db` and `get_current_user` to the real ones from P1-01 / P4-03.
 """
 from datetime import datetime
 from decimal import Decimal
@@ -12,13 +11,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from supabase import Client
 
+from app.auth.deps import CurrentUser, get_current_user
+from app.shared import get_db
+
 router = APIRouter(prefix="/clubs/{club_id}/events", tags=["events"])
 
 PUBLIC_STATUSES = ["approved", "in_progress", "finished"]
-
-
-# Re-exported on purpose: event_lifecycle.py and event_tasks.py import them from here
-from app.departments.deps import CurrentUser, get_current_user, get_db  # noqa: E402,F401
 
 
 # ---------- schemas ----------
