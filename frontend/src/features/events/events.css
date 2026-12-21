@@ -769,3 +769,129 @@
   color: var(--ev-text-muted);
   font-size: 13px;
 }
+
+/* ---------- Mobile Date Badge (shown on <= 640px in event cards) ---------- */
+
+.ev-card__mobile-head {
+  display: none;
+}
+
+.ev-date-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 52px;
+  border-radius: 8px;
+  background: var(--ev-primary-soft);
+  color: var(--ev-primary);
+  flex-shrink: 0;
+  line-height: 1.1;
+}
+
+.ev-date-box__month {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ev-date-box__day {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+/* ---------- Mobile Responsive (<= 640px) ---------- */
+
+@media (max-width: 640px) {
+  .ev-page {
+    gap: 18px;
+  }
+
+  .ev-title {
+    font-size: 22px;
+  }
+
+  .ev-header__row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .ev-actions {
+    width: 100%;
+  }
+
+  .ev-actions .ev-btn,
+  .ev-actions .ui-btn {
+    flex: 1 1 auto;
+  }
+
+  .ev-tabs {
+    gap: 18px;
+  }
+
+  .ev-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ev-search {
+    width: 100%;
+  }
+
+  .ev-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .ev-filter-select,
+  .ev-filter-date {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* Mobile · Events agenda card style */
+  .ev-card__cover {
+    display: none;
+  }
+
+  .ev-card__body {
+    padding: 16px;
+    gap: 10px;
+  }
+
+  .ev-card__mobile-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .ev-card__title--desktop {
+    display: none;
+  }
+
+  /* Mobile summary banner */
+  .ev-summary-banner {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .ev-summary-banner__id,
+  .ev-summary-banner__progress {
+    min-width: 0;
+    width: 100%;
+  }
+
+  /* Mobile calendar: compact horizontal scroll for 7-col grid */
+  .ev-calendar {
+    overflow-x: auto;
+  }
+
+  .ev-calendar__weekdays,
+  .ev-calendar__grid {
+    min-width: 640px;
+  }
+}

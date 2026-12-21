@@ -46,6 +46,14 @@ function formatTimeShort(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+function dateBoxParts(iso: string): { month: string; day: string } {
+  const d = new Date(iso);
+  return {
+    month: d.toLocaleString(undefined, { month: "short" }),
+    day: String(d.getDate()),
+  };
+}
+
 /**
  * Desktop & Admin Events page (Figma: Administrator · Events - p2 + Desktop · Events calendar).
  * Supports Upcoming cards, Past events table, Suggested events, and Month Calendar views.
@@ -362,9 +370,25 @@ export default function EventsListPage() {
                         )}
                       </div>
 
-                      <h3 className="ev-card__title">{event.title}</h3>
+                      <div className="ev-card__mobile-head">
+                        <div className="ev-date-box" aria-hidden="true">
+                          <span className="ev-date-box__month">{dateBoxParts(event.start_time).month}</span>
+                          <span className="ev-date-box__day">{dateBoxParts(event.start_time).day}</span>
+                        </div>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <h3 className="ev-card__title">{event.title}</h3>
+                          <div className="ev-card__meta">
+                            <span>{formatDate(event.start_time)}</span>
+                            <span>
+                              <DepartmentCell event={event} />
+                            </span>
+                          </div>
+                        </div>
+                      </div>
 
-                      <div className="ev-card__meta">
+                      <h3 className="ev-card__title ev-card__title--desktop">{event.title}</h3>
+
+                      <div className="ev-card__meta ev-card__title--desktop">
                         <span>{formatDate(event.start_time)}</span>
                         <span>
                           <DepartmentCell event={event} />
