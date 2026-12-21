@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "../../../app/router/useRouter";
 import type { Department } from "../types";
 
 /** Dummy departments for the UI-only screen. */
@@ -58,6 +59,7 @@ export interface DepartmentsController {
  */
 export function useDepartmentsController(): DepartmentsController {
   const [query, setQuery] = useState("");
+  const navigate = useNavigate();
 
   function handleQueryChange(value: string) {
     console.log("departments:query", value);
@@ -70,6 +72,7 @@ export function useDepartmentsController(): DepartmentsController {
 
   function handleViewDepartment(departmentId: string) {
     console.log("departments:view", departmentId);
+    navigate(`/departments/${departmentId}`);
   }
 
   const normalizedQuery = query.trim().toLowerCase();
