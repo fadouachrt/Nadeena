@@ -1,8 +1,8 @@
 /*
  * Entry point of the UI kit styles. Import this file ONCE in the app
- * (src/main.tsx). It loads the design tokens and every component stylesheet.
+ * (src/main.tsx). The design tokens are loaded by src/index.css (inside the
+ * Tailwind import graph); this file loads every component stylesheet.
  */
-@import "./styles/tokens.css";
 @import "./styles/button.css";
 @import "./styles/form.css";
 @import "./styles/table.css";

@@ -56,6 +56,23 @@ Set-Location backend
 python -m pytest -q
 ```
 
+Auth integration tests need a running local Supabase instance. Start it, reset
+the database, and export the local values from `supabase status -o env`:
+
+```powershell
+supabase start
+supabase db reset
+$env:SUPABASE_URL = "http://127.0.0.1:54321"
+$env:SUPABASE_SERVICE_KEY = "<SERVICE_ROLE_KEY>"
+$env:SUPABASE_ANON_KEY = "<ANON_KEY>"
+Set-Location backend
+python -m pytest -q
+```
+
+The live auth tests create and then delete temporary clubs and auth users. They
+skip automatically unless `SUPABASE_URL` points at localhost, so the CI backend
+job and normal `pytest` runs do not need Supabase.
+
 The GitHub Actions workflow also applies every migration and seed to a fresh
 PostgreSQL 16 service and checks the expected seeded finance summary.
 

@@ -1,13 +1,21 @@
 /**
- * What the app shell needs to know about the logged-in user.
+ * Session and account information shared by the app shell and features.
  *
- * It is a subset of `AccountContext` from the P1-01 account-context work
- * (src/auth/accountContext.ts), so an `AccountContext` can be passed as is.
- * Until real login exists (P1-02/P1-03), App.tsx passes a development stub.
+ * `ShellAccount` is the small subset needed by the shell. `SessionUser` is the
+ * full account returned by `POST /auth/login` and is stored with the Supabase
+ * tokens so a reload can restore the signed-in user.
  */
 
 /** Mirrors the `account_role` enum of the database. */
 export type Role = "admin" | "department_leader";
+
+/** Every position stored in `accounts.position` for a logged-in manager. */
+export type ClubPosition =
+  | "president"
+  | "vice_president"
+  | "general_secretary"
+  | "department_leader"
+  | "co_manager";
 
 export interface ShellAccount {
   role: Role;
@@ -17,15 +25,114 @@ export interface ShellAccount {
   department_id: string | null;
 }
 
+/** Account details returned by the backend after a successful login. */
+export interface SessionUser extends ShellAccount {
+  user_id: string;
+  account_id: string;
+  position: ClubPosition;
+  full_name: string;
+  email: string;
+}
+
+/** Supabase tokens the browser keeps to stay signed in. */
+export interface AuthSession {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+  expires_at: number | null;
+}
+
+/** What is written to local or session storage. */
+export interface StoredAuth {
+  user: SessionUser;
+  session: AuthSession;
+}
+
 /** Default English labels of the roles (pages can translate them later). */
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Admin",
   department_leader: "Department leader",
 };
 
+const AUTH_STORAGE_KEY = "nadeena.auth";
+
+/** True when the access token has already expired. */
+function isSessionExpired(session: AuthSession): boolean {
+  if (!session.expires_at) return false;
+  return Date.now() / 1000 >= session.expires_at;
+}
+
+/** Read and validate one storage area. */
+function readFromStorage(storage: Storage): StoredAuth | null {
+  try {
+    const raw = storage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as Partial<StoredAuth> | null;
+    const session = parsed?.session;
+    if (!parsed?.user || !session?.access_token) {
+      storage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
+
+    if (isSessionExpired(session)) {
+      clearStoredAuth();
+      return null;
+    }
+
+    return { user: parsed.user, session };
+  } catch {
+    try {
+      storage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors while reading the session.
+    }
+    return null;
+  }
+}
+
+/** Load the session from the tab store first, then the persistent store. */
+export function loadStoredAuth(): StoredAuth | null {
+  return readFromStorage(window.sessionStorage) ?? readFromStorage(window.localStorage);
+}
+
+/** Save the session in local storage for "remember me", otherwise per tab. */
+export function saveStoredAuth(auth: StoredAuth, remember: boolean): void {
+  clearStoredAuth();
+
+  const storage = remember ? window.localStorage : window.sessionStorage;
+  try {
+    storage.setItem(AUTH_STORAGE_KEY, JSON.stringify(auth));
+  } catch {
+    // Storage can be unavailable (private mode/quota); the in-memory session still works.
+  }
+}
+
+/** Remove the session from both stores. */
+export function clearStoredAuth(): void {
+  try {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY);
+    window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors while signing out.
+  }
+}
+
+/** The page a signed-in account lands on: its dashboard, or the first usable page. */
+export function getHomePath(account: ShellAccount): string {
+  const clubId = encodeURIComponent(account.club_id);
+
+  if (account.role === "admin") return `/${clubId}/dashboard`;
+  if (account.department_id) {
+    return `/${clubId}/${encodeURIComponent(account.department_id)}/dashboard`;
+  }
+  return `/${clubId}/members`;
+}
+
 /**
  * Fake account for development, same defaults as the P1-01 StubContextProvider.
- * In development, add `?as=admin` to the address to see the Admin shell.
+ * Events pages still use it until their own login wiring is done.
  */
 export function getDevAccount(): ShellAccount {
   const asAdmin = import.meta.env.DEV && new URLSearchParams(window.location.search).get("as") === "admin";

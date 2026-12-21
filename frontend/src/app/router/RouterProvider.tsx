@@ -8,7 +8,7 @@ import type { NavigateOptions, RouterState } from "./routerContext";
 
 export interface RouterProviderProps {
   routes: readonly FeatureRoute[];
-  role: Role;
+  role?: Role;
   children: ReactNode;
 }
 
