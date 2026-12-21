@@ -2,11 +2,15 @@
 
 Run from backend/:  pytest
 """
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
+from app.deps import get_current_user, get_db
+from app.main import app
 from app.routers.event_lifecycle import validate_action
 from backend_tests.helpers import make_admin, make_club, make_leader
 
@@ -82,3 +86,97 @@ def test_forbidden_transitions(action, current):
     with pytest.raises(HTTPException) as e:
         validate_action(action, current, admin(), str(DEPT_A))
     assert e.value.status_code == 409
+
+
+# ---------- HTTP route integration ----------
+class _FakeLifecycleQuery:
+    def __init__(self, rows):
+        self.rows = rows
+        self._filters = []
+        self._updates = None
+
+    def select(self, *_):
+        return self
+
+    def update(self, changes):
+        self._updates = changes
+        return self
+
+    def eq(self, key, value):
+        self._filters.append((key, str(value)))
+        return self
+
+    def execute(self):
+        matched = [
+            r for r in self.rows
+            if all(str(r.get(k)) == v for k, v in self._filters)
+        ]
+        if self._updates is not None:
+            for r in matched:
+                r.update(self._updates)
+            return SimpleNamespace(data=[dict(r) for r in matched])
+        return SimpleNamespace(data=[dict(r) for r in matched])
+
+
+class _FakeLifecycleDB:
+    def __init__(self, events):
+        self.events = events
+
+    def table(self, name):
+        assert name == "events"
+        return _FakeLifecycleQuery(self.events)
+
+
+def test_lifecycle_routes_are_mounted_and_walk_full_flow():
+    event_id = str(uuid4())
+    db = _FakeLifecycleDB([
+        {
+            "id": event_id,
+            "club_id": str(CLUB),
+            "department_id": str(DEPT_A),
+            "status": "suggested",
+            "requested_budget": "100.00",
+        }
+    ])
+    adm = admin()
+    org_leader = leader(DEPT_A)
+
+    try:
+        app.dependency_overrides[get_db] = lambda: db
+        client = TestClient(app)
+
+        app.dependency_overrides[get_current_user] = lambda: adm
+        r1 = client.post(f"/clubs/{CLUB}/events/{event_id}/approve")
+        assert r1.status_code == 200
+        assert r1.json()["status"] == "approved"
+        assert r1.json()["reviewed_by_account_id"] == str(adm.account_id)
+
+        app.dependency_overrides[get_current_user] = lambda: org_leader
+        r2 = client.post(f"/clubs/{CLUB}/events/{event_id}/start")
+        assert r2.status_code == 200
+        assert r2.json()["status"] == "in_progress"
+
+        r3 = client.post(f"/clubs/{CLUB}/events/{event_id}/finish")
+        assert r3.status_code == 200
+        assert r3.json()["status"] == "finished"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_lifecycle_hides_other_department_suggested_event_with_404():
+    event_id = str(uuid4())
+    db = _FakeLifecycleDB([
+        {
+            "id": event_id,
+            "club_id": str(CLUB),
+            "department_id": str(DEPT_A),
+            "status": "suggested",
+        }
+    ])
+    try:
+        app.dependency_overrides[get_db] = lambda: db
+        app.dependency_overrides[get_current_user] = lambda: leader(DEPT_B)
+        res = TestClient(app).post(f"/clubs/{CLUB}/events/{event_id}/start")
+        assert res.status_code == 404
+    finally:
+        app.dependency_overrides.clear()

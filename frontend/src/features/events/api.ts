@@ -65,9 +65,21 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-export function listEvents(clubId: string, from: Date, to: Date): Promise<EventRow[]> {
-  const params = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
-  return request<EventRow[]>(`/clubs/${clubId}/events?${params}`);
+export type EventAction = "approve" | "reject" | "start" | "finish" | "cancel";
+
+export interface ListEventsOptions {
+  from?: Date;
+  to?: Date;
+  status?: EventStatus;
+}
+
+export function listEvents(clubId: string, options: ListEventsOptions = {}): Promise<EventRow[]> {
+  const params = new URLSearchParams();
+  if (options.from) params.set("from", options.from.toISOString());
+  if (options.to) params.set("to", options.to.toISOString());
+  if (options.status) params.set("status", options.status);
+  const query = params.toString();
+  return request<EventRow[]>(`/clubs/${clubId}/events${query ? `?${query}` : ""}`);
 }
 
 /** P2-03: a Leader suggests an event (status becomes "suggested"). */
@@ -78,19 +90,28 @@ export function suggestEvent(clubId: string, event: NewEvent): Promise<EventRow>
   });
 }
 
+/** P2-02 / P2-04: execute an event lifecycle transition. */
+export function transitionEvent(
+  clubId: string,
+  eventId: string,
+  action: EventAction,
+): Promise<EventDetail> {
+  return request<EventDetail>(`/clubs/${clubId}/events/${eventId}/${action}`, { method: "POST" });
+}
+
 /** P2-04: an Admin approves or rejects a suggested event. */
 export function reviewEvent(
   clubId: string,
   eventId: string,
   action: "approve" | "reject",
-): Promise<EventRow> {
-  return request<EventRow>(`/clubs/${clubId}/events/${eventId}/${action}`, { method: "POST" });
+): Promise<EventDetail> {
+  return transitionEvent(clubId, eventId, action);
 }
 
 // ---------- P2-07: event workspace and task board ----------
 
-/** One event as returned by GET /clubs/{club_id}/events/{event_id} (no department join). */
-export type EventDetail = Omit<EventRow, "department_name" | "department_color">;
+/** One event as returned by GET /clubs/{club_id}/events/{event_id}. */
+export type EventDetail = EventRow;
 
 export interface TaskRow {
   id: string;
@@ -122,11 +143,11 @@ export async function createTask(
   eventId: string,
   task: { title: string; description: string | null },
 ): Promise<TaskRow> {
-  const created = await request<Omit<TaskRow, "assignee_ids">>(
+  const created = await request<TaskRow>(
     `/clubs/${clubId}/events/${eventId}/tasks`,
     { method: "POST", body: JSON.stringify(task) },
   );
-  return { ...created, assignee_ids: [] };
+  return { ...created, assignee_ids: created.assignee_ids ?? [] };
 }
 
 export function assignMember(

@@ -7,10 +7,11 @@ from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from supabase import Client
 
 from app.routers.events import (
+    PUBLIC_STATUSES,
     CurrentUser,
     check_club_access,
     get_current_user,
@@ -28,6 +29,14 @@ class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: Optional[str] = None
 
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("title must not be empty")
+        return cleaned
+
 
 class AssignBody(BaseModel):
     member_id: UUID
@@ -41,6 +50,7 @@ class StatusBody(BaseModel):
 def can_manage_tasks(user: CurrentUser, event_department_id: str) -> bool:
     return user.role == "admin" or (
         user.role == "department_leader"
+        and user.department_id is not None
         and str(user.department_id) == str(event_department_id)
     )
 
@@ -61,8 +71,8 @@ def load_event_for_management(
     event = res.data[0]
 
     if not can_manage_tasks(user, event["department_id"]):
-        # do not reveal another department's suggested/rejected events
-        if event["status"] in ("suggested", "rejected"):
+        # do not reveal another department's non-public events
+        if event["status"] not in PUBLIC_STATUSES:
             raise HTTPException(404, "Event not found")
         raise HTTPException(403, "Only an Admin or the organizing Leader can manage tasks")
     return event
@@ -114,7 +124,8 @@ def create_task(
         "description": body.description,
         "status": "not_started",
     }
-    return db.table("event_tasks").insert(row).execute().data[0]
+    created = db.table("event_tasks").insert(row).execute().data[0]
+    return {**created, "assignee_ids": []}
 
 
 @router.get("")
@@ -162,7 +173,9 @@ def assign_member(
     user: CurrentUser = Depends(get_current_user),
     db: Client = Depends(get_db),
 ):
-    load_event_for_management(club_id, event_id, user, db)
+    event = load_event_for_management(club_id, event_id, user, db)
+    if event["status"] in CLOSED_EVENT_STATUSES:
+        raise HTTPException(409, f"Cannot modify tasks on a '{event['status']}' event")
     load_task(club_id, event_id, task_id, db)
     ensure_member_in_club(club_id, body.member_id, db)
 
@@ -194,7 +207,9 @@ def change_task_status(
     user: CurrentUser = Depends(get_current_user),
     db: Client = Depends(get_db),
 ):
-    load_event_for_management(club_id, event_id, user, db)
+    event = load_event_for_management(club_id, event_id, user, db)
+    if event["status"] in CLOSED_EVENT_STATUSES:
+        raise HTTPException(409, f"Cannot modify tasks on a '{event['status']}' event")
     task = load_task(club_id, event_id, task_id, db)
     if task["status"] == body.status:
         return task

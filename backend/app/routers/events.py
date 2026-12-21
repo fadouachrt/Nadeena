@@ -5,16 +5,24 @@ Wire `get_db` and `get_current_user` to the real ones from P1-01 / P4-03.
 """
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from supabase import Client
 
 router = APIRouter(prefix="/clubs/{club_id}/events", tags=["events"])
 
 PUBLIC_STATUSES = ["approved", "in_progress", "finished"]
+EventStatus = Literal[
+    "suggested",
+    "approved",
+    "rejected",
+    "in_progress",
+    "finished",
+    "cancelled",
+]
 
 
 # Re-exported on purpose: event_lifecycle.py and event_tasks.py import them from here
@@ -29,6 +37,14 @@ class EventSuggest(BaseModel):
     end_time: datetime
     requested_budget: Decimal = Field(default=Decimal("0.00"), ge=0)
     department_id: UUID
+
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("title must not be empty")
+        return cleaned
 
     @model_validator(mode="after")
     def check_times(self):
@@ -47,7 +63,8 @@ def check_club_access(club_id: UUID, user: CurrentUser) -> None:
 def can_see_finances(event: dict, user: CurrentUser) -> bool:
     return user.role == "admin" or (
         user.role == "department_leader"
-        and str(user.department_id) == event["department_id"]
+        and user.department_id is not None
+        and str(user.department_id) == str(event.get("department_id"))
     )
 
 
@@ -98,26 +115,38 @@ def suggest_event(
 @router.get("")
 def list_events(
     club_id: UUID,
-    date_from: datetime = Query(alias="from"),
-    date_to: datetime = Query(alias="to"),
+    date_from: Optional[datetime] = Query(default=None, alias="from"),
+    date_to: Optional[datetime] = Query(default=None, alias="to"),
+    status: Optional[EventStatus] = Query(default=None),
     user: CurrentUser = Depends(get_current_user),
     db: Client = Depends(get_db),
 ):
     check_club_access(club_id, user)
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(422, "'from' must be before or equal to 'to'")
+
     q = (
         db.table("events")
         .select("*, departments(name, calendar_color)")
         .eq("club_id", str(club_id))
-        .lte("start_time", date_to.isoformat())    # overlaps the range
-        .gte("end_time", date_from.isoformat())
-        .order("start_time")
     )
+    if date_to is not None:
+        q = q.lte("start_time", date_to.isoformat())    # overlaps the range
+    if date_from is not None:
+        q = q.gte("end_time", date_from.isoformat())
+    if status is not None:
+        q = q.eq("status", status)
+    q = q.order("start_time")
+
     if user.role == "department_leader":
-        # own department: every status; other departments: public statuses only
-        q = q.or_(
-            f"department_id.eq.{user.department_id},"
-            f"status.in.({','.join(PUBLIC_STATUSES)})"
-        )
+        if user.department_id is None:
+            q = q.in_("status", PUBLIC_STATUSES)
+        else:
+            # own department: every status; other departments: public statuses only
+            q = q.or_(
+                f"department_id.eq.{user.department_id},"
+                f"status.in.({','.join(PUBLIC_STATUSES)})"
+            )
     return [with_department(clean(e, user)) for e in q.execute().data]
 
 
@@ -131,7 +160,7 @@ def get_event(
     check_club_access(club_id, user)
     res = (
         db.table("events")
-        .select("*")
+        .select("*, departments(name, calendar_color)")
         .eq("club_id", str(club_id))
         .eq("id", str(event_id))
         .execute()
@@ -140,11 +169,11 @@ def get_event(
         raise HTTPException(404, "Event not found")
     event = res.data[0]
 
-    # Suggested/rejected events are visible only to their department and Admins
+    # Non-public events (suggested/rejected/cancelled) are visible only to their department and Admins
     if (
         user.role == "department_leader"
-        and event["department_id"] != str(user.department_id)
+        and (user.department_id is None or event["department_id"] != str(user.department_id))
         and event["status"] not in PUBLIC_STATUSES
     ):
         raise HTTPException(404, "Event not found")
-    return clean(event, user)
+    return with_department(clean(event, user))
