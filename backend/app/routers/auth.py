@@ -24,7 +24,7 @@ from app.auth.schemas import (
     ResetPasswordRequest,
 )
 from app.auth.service import AuthService
-from app.deps import get_auth_db, get_db
+from app.departments.deps import get_auth_db, get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

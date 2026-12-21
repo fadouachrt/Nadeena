@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID, uuid4
 
-from app.deps import CurrentUser
+from backend.app.departments.deps import CurrentUser
 
 Role = Literal["admin", "department_leader"]
 

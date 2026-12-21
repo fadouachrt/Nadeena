@@ -18,7 +18,7 @@ PUBLIC_STATUSES = ["approved", "in_progress", "finished"]
 
 
 # Re-exported on purpose: event_lifecycle.py and event_tasks.py import them from here
-from app.deps import CurrentUser, get_current_user, get_db  # noqa: E402,F401
+from app.departments.deps import CurrentUser, get_current_user, get_db  # noqa: E402,F401
 
 
 # ---------- schemas ----------

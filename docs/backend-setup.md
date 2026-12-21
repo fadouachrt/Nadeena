@@ -27,6 +27,13 @@ browser origins; the default is the Vite development origin.
 
 ## Initialize a clean local database
 
+### How to install supabase (steps from Yasser):
+
+- I did from the project root the following command `npm --prefix frontend install --save-dev supabase`, this whould install the supabase as a developpement dependecy in this project and keep the device clean from forgotten files that you may not need(Be careful it may cost you **3GB internet**). You may the find the dependecy already exists
+- now, everything is ready. run `./frontend/node_modules/.bin/supabase start`. It shall work
+
+_END OF SECTION How to install supabase_
+
 The Supabase CLI reads the ordered SQL files in `supabase/migrations/` and
 loads `supabase/seed.sql` after them. Start the local Supabase services and
 replay everything into an empty local database with:
