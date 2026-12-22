@@ -3,12 +3,13 @@
 Depends on P2-01 (events.py). Only an Admin approves or rejects.
 Start / finish / cancel: Admin or the organizing department's Leader.
 """
+
 from uuid import UUID
 
+from app.auth.utils import CurrentUser, get_current_user
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 
-from app.auth.deps import CurrentUser, get_current_user
 from app.routers.events import check_club_access, clean
 from app.shared import get_db
 
@@ -30,29 +31,22 @@ def validate_action(
     """Return the new status, or raise 403 (role) / 409 (invalid transition)."""
     allowed_from, new_status, admin_only = ACTIONS[action]
     is_admin = user.role == "admin"
-    is_organizer = (
-        user.role == "department_leader"
-        and str(user.department_id) == str(event_department_id)
+    is_organizer = user.role == "department_leader" and str(user.department_id) == str(
+        event_department_id
     )
     if admin_only and not is_admin:
         raise HTTPException(403, f"Only an Admin can {action} an event")
     if not (is_admin or is_organizer):
         raise HTTPException(403, "Only an Admin or the organizing Leader can do this")
     if current_status not in allowed_from:
-        raise HTTPException(
-            409, f"Cannot {action} an event that is '{current_status}'"
-        )
+        raise HTTPException(409, f"Cannot {action} an event that is '{current_status}'")
     return new_status
 
 
 def apply_action(action: str, club_id: UUID, event_id: UUID, user: CurrentUser, db: Client):
     check_club_access(club_id, user)
     res = (
-        db.table("events")
-        .select("*")
-        .eq("club_id", str(club_id))
-        .eq("id", str(event_id))
-        .execute()
+        db.table("events").select("*").eq("club_id", str(club_id)).eq("id", str(event_id)).execute()
     )
     if not res.data:
         raise HTTPException(404, "Event not found")
@@ -88,30 +82,50 @@ def apply_action(action: str, club_id: UUID, event_id: UUID, user: CurrentUser, 
 
 
 @router.post("/approve")
-def approve(club_id: UUID, event_id: UUID,
-            user: CurrentUser = Depends(get_current_user), db: Client = Depends(get_db)):
+def approve(
+    club_id: UUID,
+    event_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
     return apply_action("approve", club_id, event_id, user, db)
 
 
 @router.post("/reject")
-def reject(club_id: UUID, event_id: UUID,
-           user: CurrentUser = Depends(get_current_user), db: Client = Depends(get_db)):
+def reject(
+    club_id: UUID,
+    event_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
     return apply_action("reject", club_id, event_id, user, db)
 
 
 @router.post("/start")
-def start(club_id: UUID, event_id: UUID,
-          user: CurrentUser = Depends(get_current_user), db: Client = Depends(get_db)):
+def start(
+    club_id: UUID,
+    event_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
     return apply_action("start", club_id, event_id, user, db)
 
 
 @router.post("/finish")
-def finish(club_id: UUID, event_id: UUID,
-           user: CurrentUser = Depends(get_current_user), db: Client = Depends(get_db)):
+def finish(
+    club_id: UUID,
+    event_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
     return apply_action("finish", club_id, event_id, user, db)
 
 
 @router.post("/cancel")
-def cancel(club_id: UUID, event_id: UUID,
-           user: CurrentUser = Depends(get_current_user), db: Client = Depends(get_db)):
+def cancel(
+    club_id: UUID,
+    event_id: UUID,
+    user: CurrentUser = Depends(get_current_user),
+    db: Client = Depends(get_db),
+):
     return apply_action("cancel", club_id, event_id, user, db)

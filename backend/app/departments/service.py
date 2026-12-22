@@ -45,6 +45,19 @@ class DepartmentService:
         """
         return [self._to_response(row) for row in self.repository.list(club_id)]
 
+    def search(self, club_id: str, query: str) -> list[DepartmentResponse]:
+        """Search departments by department name or leader name.
+
+        Args:
+            club_id: Id of the club from the request URL.
+            query: Search term entered by the user.
+
+        Returns:
+            Matching departments, converted to API responses.
+
+        """
+        return [self._to_response(row) for row in self.repository.search(club_id, query)]
+
     def get(self, club_id: str, department_id: str) -> DepartmentResponse:
         """Return one department in the club.
 

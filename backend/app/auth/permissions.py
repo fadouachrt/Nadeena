@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
-from app.auth.deps import CurrentUser
+from app.auth.utils import CurrentUser
 
 
 def require_club_member(club_id: UUID, user: CurrentUser) -> None:

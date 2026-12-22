@@ -2,14 +2,15 @@
 
 Run from backend/:  python -m pytest
 """
+
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from app.auth.utils import CurrentUser
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.auth.deps import CurrentUser
 from app.routers.event_tasks import (
     StatusBody,
     can_manage_tasks,
@@ -70,7 +71,12 @@ def test_other_department_leader_cannot_manage():
 
 
 def _event(status):
-    return {"id": str(uuid4()), "club_id": str(CLUB), "department_id": str(DEPT_A), "status": status}
+    return {
+        "id": str(uuid4()),
+        "club_id": str(CLUB),
+        "department_id": str(DEPT_A),
+        "status": status,
+    }
 
 
 def test_other_leader_gets_403_on_approved_event():

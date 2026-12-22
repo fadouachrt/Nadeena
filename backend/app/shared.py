@@ -1,7 +1,7 @@
 """Shared FastAPI dependencies for the backend.
 
 Only the plain Supabase service-role client lives here. Auth-specific clients
-and current-user resolution belong to ``app.auth.deps``.
+and current-user resolution belong to ``app.auth.utils``.
 """
 
 import os

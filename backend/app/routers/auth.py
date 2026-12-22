@@ -12,7 +12,6 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 
-from app.auth.deps import get_auth_db
 from app.auth.errors import AuthServiceError
 from app.auth.repository import AuthRepository
 from app.auth.schemas import (
@@ -25,6 +24,7 @@ from app.auth.schemas import (
     ResetPasswordRequest,
 )
 from app.auth.service import AuthService
+from app.auth.utils import get_auth_db
 from app.shared import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])

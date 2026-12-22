@@ -7,11 +7,11 @@ The router resolves the current account, enforces club/admin access, and maps
 from typing import Annotated, NoReturn
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from supabase import Client
 
-from app.auth.deps import CurrentUser, get_current_user
 from app.auth.permissions import require_admin
+from app.auth.utils import CurrentUser, get_current_user
 from app.departments.errors import DepartmentServiceError
 from app.departments.repository import DepartmentRepository
 from app.departments.schemas import (
@@ -57,11 +57,14 @@ def list_departments(
     club_id: UUID,
     user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[DepartmentService, Depends(get_department_service)],
+    search: str | None = Query(default=None, min_length=1, max_length=150),
 ) -> list[DepartmentResponse]:
-    """List all departments in the club (Admin only)."""
+    """List departments in the club, optionally filtered by search (Admin only)."""
     require_admin(club_id, user)
     try:
-        return service.list(str(club_id))
+        if search is None:
+            return service.list(str(club_id))
+        return service.search(str(club_id), search)
     except DepartmentServiceError as exc:
         _raise_http_error(exc)
 

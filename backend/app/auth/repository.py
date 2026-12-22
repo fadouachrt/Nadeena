@@ -69,12 +69,8 @@ class AuthRepository:
             )
         except Exception as exc:
             if getattr(exc, "code", None) in {"email_exists", "user_already_exists"}:
-                raise AuthServiceError(
-                    409, "An account with this email already exists"
-                ) from exc
-            raise AuthServiceError(
-                400, "Could not create the account with this email"
-            ) from exc
+                raise AuthServiceError(409, "An account with this email already exists") from exc
+            raise AuthServiceError(400, "Could not create the account with this email") from exc
         return str(response.user.id)
 
     def create_club_admin(self, user_id: str, payload: RegisterRequest) -> CreatedClub:
@@ -144,9 +140,7 @@ class AuthRepository:
             if getattr(exc, "code", None) in {"user_not_found"}:
                 return
             if getattr(exc, "status", None) == 429:
-                raise AuthServiceError(
-                    429, "Too many reset requests. Try again later."
-                ) from exc
+                raise AuthServiceError(429, "Too many reset requests. Try again later.") from exc
             raise AuthServiceError(500, "Could not send the reset email") from exc
 
     def reset_password(self, access_token: str, new_password: str) -> None:
@@ -288,11 +282,7 @@ class AuthRepository:
         """
         try:
             data: object = (
-                self.db.table("users")
-                .select("full_name")
-                .eq("id", user_id)
-                .execute()
-                .data
+                self.db.table("users").select("full_name").eq("id", user_id).execute().data
             )
         except Exception as exc:
             raise AuthServiceError(500, "Could not load the user profile") from exc

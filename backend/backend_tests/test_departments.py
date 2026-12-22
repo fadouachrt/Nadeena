@@ -9,8 +9,8 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.auth.deps import get_current_user
 from app.auth.permissions import require_admin
+from app.auth.utils import get_current_user
 from app.departments.errors import DepartmentServiceError
 from app.departments.models import DepartmentRecord
 from app.departments.schemas import DepartmentCreate, DepartmentUpdate
@@ -59,6 +59,12 @@ class FakeDepartmentRepository:
         rows = [row for row in self.records.values() if str(row.club_id) == club_id]
         return sorted(rows, key=lambda row: row.name)
 
+    def search(self, club_id: str, query: str) -> list[DepartmentRecord]:
+        term = query.strip().lower()
+        if not term:
+            return self.list(club_id)
+        return [row for row in self.list(club_id) if term in row.name.lower()]
+
     def get(self, club_id: str, department_id: str) -> DepartmentRecord | None:
         row = self.records.get(department_id)
         return row if row is not None and str(row.club_id) == club_id else None
@@ -96,9 +102,7 @@ class FakeDepartmentRepository:
                 for other in self.records.values()
             )
             if duplicate:
-                raise DepartmentServiceError(
-                    409, "A department with this name already exists"
-                )
+                raise DepartmentServiceError(409, "A department with this name already exists")
         updated = row.model_copy(update=changes)
         self.records[department_id] = updated
         return updated
@@ -168,6 +172,13 @@ def test_service_create_rejects_duplicate_name() -> None:
         service.create(str(CLUB), DepartmentCreate(name="Media"))
 
     assert exc_info.value.status_code == 409
+
+
+def test_service_search_filters_departments() -> None:
+    service = service_with(make_record("Media"), make_record("Design"))
+
+    assert [row.name for row in service.search(str(CLUB), " med ")] == ["Media"]
+    assert [row.name for row in service.search(str(CLUB), "   ")] == ["Design", "Media"]
 
 
 def test_service_get_missing_department_returns_404() -> None:
@@ -332,3 +343,19 @@ def test_create_endpoint_rejects_non_admin() -> None:
         app.dependency_overrides.clear()
 
     assert response.status_code == 403
+
+
+def test_list_endpoint_filters_by_search_query() -> None:
+    service = service_with(make_record("Media"), make_record("Design"))
+    app.dependency_overrides[get_current_user] = lambda: make_admin(CLUB)
+    app.dependency_overrides[get_department_service] = lambda: service
+    try:
+        response = TestClient(app).get(
+            f"/clubs/{CLUB}/departments",
+            params={"search": "media"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert [row["name"] for row in response.json()] == ["Media"]

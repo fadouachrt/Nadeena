@@ -7,7 +7,7 @@ Bearer token to the account that belongs to the club in the URL.
 
 import os
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Security
@@ -60,20 +60,23 @@ bearer_scheme = HTTPBearer(
 def get_current_user(
     club_id: UUID,  # read from the URL: /clubs/{club_id}/...
     db: Annotated[Client, Depends(get_db)],
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None, Security(bearer_scheme)
-    ],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer_scheme)],
 ) -> CurrentUser:
     """Resolve the Bearer token to an account that belongs to ``club_id``."""
     if credentials is None:
         raise HTTPException(401, "Missing token")
     token = credentials.credentials
     try:
-        auth_user_id = db.auth.get_user(token).user.id
+        response = db.auth.get_user(token)
     except Exception:  # noqa: BLE001 - Supabase raises several token error types
         raise HTTPException(401, "Invalid or expired token")
 
-    accounts = (
+    user = response.user if response is not None else None
+    if user is None:
+        raise HTTPException(401, "Invalid or expired token")
+    auth_user_id = user.id
+
+    accounts_data = (
         db.table("accounts")
         .select("id, role")
         .eq("user_id", str(auth_user_id))
@@ -81,19 +84,24 @@ def get_current_user(
         .execute()
         .data
     )
+    accounts = cast(list[dict[str, Any]], accounts_data) if isinstance(accounts_data, list) else []
     if not accounts:
         raise HTTPException(403, "Not a member of this club")
     account = accounts[0]
+    if not isinstance(account, dict):
+        raise HTTPException(403, "Not a member of this club")
 
-    roster = (
+    roster_data = (
         db.table("roster_members")
         .select("department_id")
-        .eq("account_id", account["id"])
+        .eq("account_id", str(account["id"]))
         .eq("club_id", str(club_id))
         .execute()
         .data
     )
-    department_id = roster[0]["department_id"] if roster else None
+    roster = cast(list[dict[str, Any]], roster_data) if isinstance(roster_data, list) else []
+    roster_row = roster[0] if roster and isinstance(roster[0], dict) else None
+    department_id = roster_row.get("department_id") if roster_row else None
 
     return CurrentUser(
         account_id=account["id"],

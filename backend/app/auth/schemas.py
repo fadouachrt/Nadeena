@@ -158,9 +158,7 @@ class ResetPasswordRequest(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "access_token": (
-                        "paste-the-access-token-from-the-recovery-link"
-                    ),
+                    "access_token": ("paste-the-access-token-from-the-recovery-link"),
                     "password": "NewStrongPass1!",
                 }
             ]

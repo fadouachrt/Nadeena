@@ -2,6 +2,7 @@
 
 Run from backend/:  pytest
 """
+
 from uuid import uuid4
 
 import pytest
@@ -54,7 +55,9 @@ def test_leader_cannot_approve_or_reject_even_own_event(action):
     assert e.value.status_code == 403
 
 
-@pytest.mark.parametrize("action, current", [("start", "approved"), ("finish", "in_progress"), ("cancel", "approved")])
+@pytest.mark.parametrize(
+    "action, current", [("start", "approved"), ("finish", "in_progress"), ("cancel", "approved")]
+)
 def test_other_department_leader_is_forbidden(action, current):
     with pytest.raises(HTTPException) as e:
         validate_action(action, current, leader(DEPT_B), str(DEPT_A))

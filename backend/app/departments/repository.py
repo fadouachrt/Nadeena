@@ -77,6 +77,83 @@ class DepartmentRepository:
             raise DepartmentServiceError(500, "Could not list departments") from exc
         return self._records(data, "Could not list departments")
 
+    def search(self, club_id: str, query: str) -> list[DepartmentRecord]:
+        """Search departments by department name or department leader name.
+
+        Args:
+            club_id: Id of the club from the request URL.
+            query: Search term entered by the user.
+
+        Raises:
+            DepartmentServiceError: 500 when a query or row mapping fails.
+
+        Returns:
+            Departments whose name matches the term, or whose department leader's
+            full name matches the term. Results are ordered by name.
+
+        """
+        term = query.strip()
+        if not term:
+            return self.list(club_id)
+
+        pattern = f"%{term}%"
+        matched_ids: set[str] = set()
+
+        try:
+            name_rows: object = (
+                self.db.table(TABLE)
+                .select("id")
+                .eq("club_id", club_id)
+                .ilike("name", pattern)
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise DepartmentServiceError(500, "Could not search departments") from exc
+
+        for row in self._rows(name_rows, "Could not search departments"):
+            department_id = row.get("id")
+            if isinstance(department_id, str):
+                matched_ids.add(department_id)
+
+        leader_account_ids = self._leader_account_ids(club_id)
+        if leader_account_ids:
+            try:
+                roster_rows: object = (
+                    self.db.table("roster_members")
+                    .select("department_id")
+                    .eq("club_id", club_id)
+                    .in_("account_id", leader_account_ids)
+                    .ilike("full_name", pattern)
+                    .not_.is_("department_id", "null")
+                    .execute()
+                    .data
+                )
+            except Exception as exc:
+                raise DepartmentServiceError(500, "Could not search departments") from exc
+
+            for row in self._rows(roster_rows, "Could not search departments"):
+                department_id = row.get("department_id")
+                if isinstance(department_id, str):
+                    matched_ids.add(department_id)
+
+        if not matched_ids:
+            return []
+
+        try:
+            data: object = (
+                self.db.table(TABLE)
+                .select(COLUMNS)
+                .eq("club_id", club_id)
+                .in_("id", sorted(matched_ids))
+                .order("name")
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise DepartmentServiceError(500, "Could not search departments") from exc
+        return self._records(data, "Could not search departments")
+
     def get(self, club_id: str, department_id: str) -> DepartmentRecord | None:
         """Load one department by its club id and department id.
 
@@ -220,8 +297,64 @@ class DepartmentRepository:
             raise DepartmentServiceError(500, "Could not delete the department")
         return len(data) > 0
 
+    def _leader_account_ids(self, club_id: str) -> list[str]:
+        """Return account ids of department leaders in the club.
+
+        Args:
+            club_id: Id of the club from the request URL.
+
+        Raises:
+            DepartmentServiceError: 500 when the query fails or rows are malformed.
+
+        Returns:
+            Account ids with the ``department_leader`` role.
+
+        """
+        try:
+            data: object = (
+                self.db.table("accounts")
+                .select("id")
+                .eq("club_id", club_id)
+                .eq("role", "department_leader")
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise DepartmentServiceError(500, "Could not search departments") from exc
+
+        account_ids: list[str] = []
+        for row in self._rows(data, "Could not search departments"):
+            account_id = row.get("id")
+            if isinstance(account_id, str):
+                account_ids.append(account_id)
+        return account_ids
+
     @staticmethod
-    def _records(data: object, message: str) -> list[DepartmentRecord]:
+    def _rows(data: object, message: str) -> list[dict[str, Any]]:
+        """Check that Supabase returned a list of row dictionaries.
+
+        Args:
+            data: Raw ``data`` value returned by Supabase.
+            message: Error detail to use when the value is malformed.
+
+        Raises:
+            DepartmentServiceError: 500 when the data is not a list of rows.
+
+        Returns:
+            Row dictionaries.
+
+        """
+        if not isinstance(data, list):
+            raise DepartmentServiceError(500, message)
+        rows: list[dict[str, Any]] = []
+        for row in data:
+            if not isinstance(row, dict):
+                raise DepartmentServiceError(500, message)
+            rows.append(row)
+        return rows
+
+    @classmethod
+    def _records(cls, data: object, message: str) -> list[DepartmentRecord]:
         """Validate Supabase rows as department records.
 
         Args:
@@ -236,13 +369,8 @@ class DepartmentRepository:
             Validated department records.
 
         """
-        if not isinstance(data, list):
-            raise DepartmentServiceError(500, message)
-
         records: list[DepartmentRecord] = []
-        for row in data:
-            if not isinstance(row, dict):
-                raise DepartmentServiceError(500, message)
+        for row in cls._rows(data, message):
             try:
                 records.append(DepartmentRecord.model_validate(row))
             except (ValidationError, TypeError, ValueError) as exc:
