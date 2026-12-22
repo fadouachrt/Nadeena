@@ -8,6 +8,8 @@ export interface DepartmentDetailViewProps {
   loading: boolean;
   notFound: boolean;
   error: string;
+  /** Admins see edit/delete actions; Leaders see a read-only page. */
+  canManage: boolean;
   onBackToDepartments: () => void;
   onRetry: () => void;
   onEditDepartment: () => void;
@@ -57,6 +59,7 @@ export function DepartmentDetailView({
   loading,
   notFound,
   error,
+  canManage,
   onBackToDepartments,
   onRetry,
   onEditDepartment,
@@ -81,7 +84,7 @@ export function DepartmentDetailView({
           <div className="mt-8 flex justify-center gap-3">
             <Button onClick={onRetry}>Try again</Button>
             <Button variant="secondary" onClick={onBackToDepartments}>
-              Back to departments
+              {canManage ? "Back to departments" : "Back to dashboard"}
             </Button>
           </div>
         </section>
@@ -101,7 +104,7 @@ export function DepartmentDetailView({
             <Button size="lg" onClick={onBackToDepartments}>
               <span className="inline-flex items-center gap-2">
                 <ArrowLeftIcon />
-                Back to departments
+                {canManage ? "Back to departments" : "Back to dashboard"}
               </span>
             </Button>
           </div>
@@ -121,7 +124,7 @@ export function DepartmentDetailView({
           <Button variant="ghost" size="sm" onClick={onBackToDepartments} className="-ml-2 text-ui-primary">
             <span className="inline-flex items-center gap-2">
               <ArrowLeftIcon />
-              All departments
+              {canManage ? "All departments" : "Back to dashboard"}
             </span>
           </Button>
 
@@ -138,14 +141,20 @@ export function DepartmentDetailView({
               </p>
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <Button size="lg" onClick={onEditDepartment} className="shadow-ui-sm">
-                Edit department
-              </Button>
-              <Button size="lg" variant="danger" onClick={onDeleteDepartment}>
-                Delete department
-              </Button>
-            </div>
+            {canManage ? (
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Button size="lg" onClick={onEditDepartment} className="shadow-ui-sm">
+                  Edit department
+                </Button>
+                <Button size="lg" variant="danger" onClick={onDeleteDepartment}>
+                  Delete department
+                </Button>
+              </div>
+            ) : (
+              <span className="inline-flex items-center rounded-ui-sm border border-ui-border bg-ui-surface px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-ui-text-muted">
+                Read-only view
+              </span>
+            )}
           </div>
         </div>
       </section>

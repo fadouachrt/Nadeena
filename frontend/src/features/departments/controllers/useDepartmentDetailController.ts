@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "../../../app/router/useRouter";
+import { getHomePath } from "../../../app/session";
 import { useToast } from "../../../shared/ui";
 import { useAuth } from "../../auth/AuthProvider";
 import {
@@ -19,6 +20,8 @@ export interface DepartmentDetailController {
   /** True when the API returned 404 for this department. */
   notFound: boolean;
   error: string;
+  /** Admins can edit/delete; Department Leaders have read-only access. */
+  canManage: boolean;
   formOpen: boolean;
   isSubmitting: boolean;
   formError: string;
@@ -41,6 +44,7 @@ export function useDepartmentDetailController(): DepartmentDetailController {
   const navigate = useNavigate();
   const toast = useToast();
   const clubId = club_id ?? user?.club_id ?? "";
+  const canManage = user?.role === "admin";
 
   const [department, setDepartment] = useState<Department | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,6 +62,15 @@ export function useDepartmentDetailController(): DepartmentDetailController {
     if (!clubId || !department_id) {
       setLoading(false);
       setNotFound(true);
+      return;
+    }
+
+    // A Department Leader can only see their own department.
+    if (!canManage && user?.department_id && department_id !== user.department_id) {
+      navigate(
+        `/${encodeURIComponent(clubId)}/departments/${encodeURIComponent(user.department_id)}`,
+        { replace: true },
+      );
       return;
     }
 
@@ -86,15 +99,21 @@ export function useDepartmentDetailController(): DepartmentDetailController {
     return () => {
       cancelled = true;
     };
-  }, [clubId, department_id, reloadKey]);
+  }, [canManage, clubId, department_id, navigate, reloadKey, user?.department_id]);
 
   const handleRetry = useCallback(() => setReloadKey((key) => key + 1), []);
 
   function handleBackToDepartments() {
+    // Sending a Leader back to /<club_id>/departments would just redirect here again.
+    if (!canManage && user) {
+      navigate(getHomePath(user));
+      return;
+    }
     navigate(`/${encodeURIComponent(clubId)}/departments`);
   }
 
   function handleEditDepartment() {
+    if (!canManage) return;
     setFormError("");
     setFormOpen(true);
   }
@@ -106,7 +125,7 @@ export function useDepartmentDetailController(): DepartmentDetailController {
   }
 
   async function handleSubmitForm(payload: DepartmentPayload) {
-    if (isSubmitting || !clubId || !department_id) return;
+    if (isSubmitting || !canManage || !clubId || !department_id) return;
     setIsSubmitting(true);
     setFormError("");
 
@@ -130,6 +149,7 @@ export function useDepartmentDetailController(): DepartmentDetailController {
   }
 
   function handleDeleteDepartment() {
+    if (!canManage) return;
     setDeleteOpen(true);
   }
 
@@ -139,7 +159,7 @@ export function useDepartmentDetailController(): DepartmentDetailController {
   }
 
   async function handleConfirmDelete() {
-    if (isDeleting || !clubId || !department_id) return;
+    if (isDeleting || !canManage || !clubId || !department_id) return;
     setIsDeleting(true);
 
     try {
@@ -164,6 +184,7 @@ export function useDepartmentDetailController(): DepartmentDetailController {
     loading,
     notFound,
     error,
+    canManage,
     formOpen,
     isSubmitting,
     formError,

@@ -1,7 +1,9 @@
-"""HTTP endpoints for admin-only department CRUD.
+"""HTTP endpoints for club-scoped department CRUD.
 
-The router resolves the current account, enforces club/admin access, and maps
-``DepartmentServiceError`` to HTTP errors. All data work happens in the service.
+Admins manage all departments in their club; a Department Leader may read only
+their own department. The router resolves the current account, enforces club and
+role access, and maps ``DepartmentServiceError`` to HTTP errors. All data work
+happens in the service.
 """
 
 from typing import Annotated, NoReturn
@@ -10,7 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from supabase import Client
 
-from app.auth.permissions import require_admin
+from app.auth.permissions import require_admin, require_department_access
 from app.auth.utils import CurrentUser, get_current_user
 from app.departments.errors import DepartmentServiceError
 from app.departments.repository import DepartmentRepository
@@ -76,8 +78,8 @@ def get_department(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[DepartmentService, Depends(get_department_service)],
 ) -> DepartmentResponse:
-    """Return one department in the club (Admin only)."""
-    require_admin(club_id, user)
+    """Return one department in the club (Admin or its Department Leader)."""
+    require_department_access(club_id, department_id, user)
     try:
         return service.get(str(club_id), str(department_id))
     except DepartmentServiceError as exc:

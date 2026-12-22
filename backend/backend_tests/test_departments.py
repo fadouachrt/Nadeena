@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from app.auth.permissions import require_admin
+from app.auth.permissions import require_admin, require_department_access
 from app.auth.utils import get_current_user
 from app.departments.errors import DepartmentServiceError
 from app.departments.models import DepartmentRecord
@@ -259,6 +259,24 @@ def test_require_admin_allows_admin_and_rejects_leader_or_other_club() -> None:
     assert exc_info.value.status_code == 403
 
 
+def test_require_department_access_allows_admin_and_own_leader_only() -> None:
+    department_id = uuid4()
+    other_department_id = uuid4()
+
+    require_department_access(CLUB, department_id, make_admin(CLUB))
+    require_department_access(CLUB, department_id, make_leader(CLUB, department_id))
+
+    with pytest.raises(HTTPException) as exc_info:
+        require_department_access(CLUB, other_department_id, make_leader(CLUB, department_id))
+
+    assert exc_info.value.status_code == 403
+
+    with pytest.raises(HTTPException) as exc_info:
+        require_department_access(CLUB, department_id, make_admin(make_club().id))
+
+    assert exc_info.value.status_code == 403
+
+
 # ---------- router ----------
 
 
@@ -359,3 +377,42 @@ def test_list_endpoint_filters_by_search_query() -> None:
 
     assert response.status_code == 200
     assert [row["name"] for row in response.json()] == ["Media"]
+
+
+def test_get_endpoint_allows_leader_to_view_only_their_own_department() -> None:
+    own = make_record("Media")
+    other = make_record("Design")
+    service = service_with(own, other)
+
+    app.dependency_overrides[get_current_user] = lambda: make_leader(CLUB, own.id)
+    app.dependency_overrides[get_department_service] = lambda: service
+    try:
+        client = TestClient(app)
+        allowed = client.get(f"/clubs/{CLUB}/departments/{own.id}")
+        denied = client.get(f"/clubs/{CLUB}/departments/{other.id}")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert allowed.status_code == 200
+    assert allowed.json()["id"] == str(own.id)
+    assert denied.status_code == 403
+
+
+def test_leader_cannot_list_or_mutate_departments() -> None:
+    own = make_record("Media")
+    service = service_with(own)
+
+    app.dependency_overrides[get_current_user] = lambda: make_leader(CLUB, own.id)
+    app.dependency_overrides[get_department_service] = lambda: service
+    try:
+        client = TestClient(app)
+        responses = [
+            client.get(f"/clubs/{CLUB}/departments"),
+            client.post(f"/clubs/{CLUB}/departments", json={"name": "Design"}),
+            client.patch(f"/clubs/{CLUB}/departments/{own.id}", json={"name": "Design"}),
+            client.delete(f"/clubs/{CLUB}/departments/{own.id}"),
+        ]
+    finally:
+        app.dependency_overrides.clear()
+
+    assert [response.status_code for response in responses] == [403, 403, 403, 403]

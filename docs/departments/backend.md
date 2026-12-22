@@ -1,8 +1,8 @@
 # Departments — Backend
 
-The backend implements **club-scoped admin department CRUD** with search by
-department name or department leader name. All endpoints require an Admin
-account of the club in the URL.
+The backend implements **club-scoped department CRUD** with search by
+department name or department leader name. Admins manage all departments of the
+club; a Department Leader can read only their own department.
 
 The design mirrors `backend/app/auth`: Pydantic schemas, a domain record model,
 a typed service error, a Supabase repository, a service layer, and an HTTP
@@ -19,7 +19,7 @@ router. Authentication/permission dependencies live in `backend/app/auth`.
 | `backend/app/departments/service.py`        | `DepartmentService` business rules and response mapping      |
 | `backend/app/routers/departments.py`        | HTTP endpoints (`/clubs/{club_id}/departments`)              |
 | `backend/app/auth/utils.py`                 | `SupabaseBearer`, `get_current_user`, `get_auth_db`          |
-| `backend/app/auth/permissions.py`           | `require_club_member`, `require_admin`                       |
+| `backend/app/auth/permissions.py`           | `require_club_member`, `require_admin`, `require_department_access` |
 | `backend/app/shared.py`                     | Shared service-role `get_db()`                               |
 | `backend/app/main.py`                       | Mounts the departments router                                |
 | `backend/backend_tests/test_departments.py` | Schemas, service rules, permissions, routes, OpenAPI         |
@@ -37,11 +37,12 @@ schemas -> DepartmentService -> DepartmentRepository -> Supabase
   search queries against `accounts` and `roster_members`, and Postgres error
   mapping. No business rules live here.
 - The router builds the service from `get_db()`, resolves `CurrentUser`, calls
-  `require_admin`, and maps `DepartmentServiceError` to `HTTPException`.
+  `require_admin` (or `require_department_access` on `GET /{department_id}`),
+  and maps `DepartmentServiceError` to `HTTPException`.
 
 There is no `backend/app/departments/deps.py`: auth context comes from
 `app.auth.utils.get_current_user()` and role checks from
-`app.auth.permissions.require_admin()`.
+`app.auth.permissions` (`require_admin`, `require_department_access`).
 
 ## Authentication and authorization
 
@@ -57,14 +58,18 @@ scheme is declared as `SupabaseBearer` (`type: http`, `scheme: bearer`,
 `bearerFormat: JWT`), so `/docs` shows the **Authorize** button. Swagger expects
 the raw JWT from `session.access_token`, not the whole login JSON.
 
-`require_admin(club_id, user)` then checks membership in the club and
-`role == "admin"`. A Department Leader or a member of another club gets `403`.
+For create, list/search, update, and delete, `require_admin(club_id, user)`
+checks membership in the club and `role == "admin"`; a Department Leader or a
+member of another club gets `403`. For `GET /{department_id}`,
+`require_department_access(club_id, department_id, user)` allows an Admin of the
+club or a Department Leader whose `department_id` matches the requested id; any
+other leader gets `403 "You can only view your own department"`.
 
-| Status | When                                              |
-| ------ | ------------------------------------------------- |
-| `401`  | Authorization header missing, invalid, or expired |
-| `403`  | Token user is not an Admin of `club_id`           |
-| `422`  | Invalid `club_id`/`department_id` UUID or body    |
+| Status | When                                                           |
+| ------ | -------------------------------------------------------------- |
+| `401`  | Authorization header missing, invalid, or expired              |
+| `403`  | Not an Admin of `club_id`, or Leader requesting a different department |
+| `422`  | Invalid `club_id`/`department_id` UUID or body                 |
 
 ## Endpoints
 
@@ -74,7 +79,7 @@ Base path: `/clubs/{club_id}/departments`.
 | -------- | ------------------ | ------ | ----------------------------------- |
 | `POST`   | `""`               | `201`  | Create a department                 |
 | `GET`    | `""`               | `200`  | List departments, optionally search |
-| `GET`    | `/{department_id}` | `200`  | Load one department                 |
+| `GET`    | `/{department_id}` | `200`  | Load one department (Admin or its Leader) |
 | `PATCH`  | `/{department_id}` | `200`  | Update supplied fields              |
 | `DELETE` | `/{department_id}` | `204`  | Delete an unreferenced department   |
 
@@ -132,7 +137,9 @@ Optional query parameter:
 ### `GET /clubs/{club_id}/departments/{department_id}`
 
 Returns one `DepartmentResponse` scoped to `club_id`, or `404` when it does not
-exist in that club.
+exist in that club. An Admin can load any department in their club; a Department
+Leader can load only their own (`CurrentUser.department_id`) and gets `403`
+for another id.
 
 ### `PATCH /clubs/{club_id}/departments/{department_id}`
 

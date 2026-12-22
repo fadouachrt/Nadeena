@@ -15,6 +15,7 @@ export function DepartmentDetailPage() {
         loading={controller.loading}
         notFound={controller.notFound}
         error={controller.error}
+        canManage={controller.canManage}
         onBackToDepartments={controller.handleBackToDepartments}
         onRetry={controller.handleRetry}
         onEditDepartment={controller.handleEditDepartment}

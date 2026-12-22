@@ -45,6 +45,8 @@ export function useDepartmentsController(): DepartmentsController {
   const navigate = useNavigate();
   const toast = useToast();
   const clubId = user?.club_id ?? "";
+  const isLeader = user?.role === "department_leader";
+  const leaderDepartmentId = user?.department_id ?? "";
 
   const [departments, setDepartments] = useState<Department[]>([]);
   const [query, setQuery] = useState("");
@@ -72,8 +74,24 @@ export function useDepartmentsController(): DepartmentsController {
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  // A Department Leader never loads the admin-only list: go straight to their
+  // own department detail page instead.
   useEffect(() => {
-    if (!clubId) {
+    if (!isLeader || !clubId) return;
+
+    if (leaderDepartmentId) {
+      navigate(
+        `/${encodeURIComponent(clubId)}/departments/${encodeURIComponent(leaderDepartmentId)}`,
+        { replace: true },
+      );
+      return;
+    }
+    setError("No department is assigned to your account.");
+    setLoading(false);
+  }, [clubId, isLeader, leaderDepartmentId, navigate]);
+
+  useEffect(() => {
+    if (!clubId || isLeader) {
       setLoading(false);
       return;
     }
@@ -109,12 +127,14 @@ export function useDepartmentsController(): DepartmentsController {
   }
 
   function handleCreateDepartment() {
+    if (isLeader) return;
     setEditingDepartment(null);
     setFormError("");
     setFormOpen(true);
   }
 
   function handleEditDepartment(department: Department) {
+    if (isLeader) return;
     setEditingDepartment(department);
     setFormError("");
     setFormOpen(true);
@@ -127,7 +147,7 @@ export function useDepartmentsController(): DepartmentsController {
   }
 
   async function handleSubmitForm(payload: DepartmentPayload) {
-    if (isSubmitting || !clubId) return;
+    if (isSubmitting || isLeader || !clubId) return;
     setIsSubmitting(true);
     setFormError("");
 
@@ -161,6 +181,7 @@ export function useDepartmentsController(): DepartmentsController {
   }
 
   function handleDeleteDepartment(department: Department) {
+    if (isLeader) return;
     setDeletingDepartment(department);
   }
 
@@ -171,7 +192,7 @@ export function useDepartmentsController(): DepartmentsController {
 
   async function handleConfirmDelete() {
     const department = deletingDepartment;
-    if (isDeleting || !clubId || !department) return;
+    if (isDeleting || isLeader || !clubId || !department) return;
     setIsDeleting(true);
 
     try {

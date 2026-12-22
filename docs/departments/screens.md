@@ -1,9 +1,11 @@
 # Departments screens (`features/departments`)
 
 The `frontend/src/features/departments` feature contains the **Departments**
-list and detail pages for club admins. The screens are connected to the backend
-CRUD API in `docs/departments/backend.md`: they load real departments, search on
-the server by department or leader name, and support create, edit, and delete.
+list and detail pages. Admins see the full list and manage departments (search,
+create, edit, delete) through the backend CRUD API in
+`docs/departments/backend.md`. A Department Leader sees a **Departments**
+sidebar entry that goes straight to their own department's read-only detail
+page; opening `/<club_id>/departments` redirects there as well.
 
 The original layout is based on the Figma exports in this folder:
 `Page content.svg` (desktop) and `Page content mobile.svg` (mobile).
@@ -43,17 +45,19 @@ go to:
 http://localhost:5173/<club_id>/departments
 ```
 
-`<club_id>` is the UUID of the signed-in Admin's club (it comes from
-`AuthProvider`, not from `getDevAccount()`).
+`<club_id>` is the UUID of the signed-in account's club (it comes from
+`AuthProvider`, not from `getDevAccount()`). A Department Leader can open the
+same URL directly and is redirected to
+`/<club_id>/departments/<their department_id>` (read-only).
 
 ## At a glance
 
-| Screen            | Route                                  | Page container                   | View                             | Controller                                     | Roles      | Nav                       |
-| ----------------- | -------------------------------------- | -------------------------------- | -------------------------------- | ---------------------------------------------- | ---------- | ------------------------- |
-| Departments       | `/:club_id/departments`                | `pages/DepartmentsPage.tsx`      | `views/DepartmentsView.tsx`      | `controllers/useDepartmentsController.ts`      | Admin only | `Departments` (order 25)  |
-| Department detail | `/:club_id/departments/:department_id` | `pages/DepartmentDetailPage.tsx` | `views/DepartmentDetailView.tsx` | `controllers/useDepartmentDetailController.ts` | Admin only | none (opened from a card) |
-| Departments alias | `/departments`                         | `pages/DepartmentsPage.tsx`      | `views/DepartmentsView.tsx`      | `controllers/useDepartmentsController.ts`      | Admin only | none (alias)              |
-| Detail alias      | `/departments/:department_id`          | `pages/DepartmentDetailPage.tsx` | `views/DepartmentDetailView.tsx` | `controllers/useDepartmentDetailController.ts` | Admin only | none (alias)              |
+| Screen            | Route                                  | Page container                   | View                             | Controller                                     | Roles                          | Nav                                      |
+| ----------------- | -------------------------------------- | -------------------------------- | -------------------------------- | ---------------------------------------------- | ------------------------------ | ---------------------------------------- |
+| Departments       | `/:club_id/departments`                | `pages/DepartmentsPage.tsx`      | `views/DepartmentsView.tsx`      | `controllers/useDepartmentsController.ts`      | Admin, Leader (redirected)     | `Departments` (order 25, Admin only)      |
+| Department detail | `/:club_id/departments/:department_id` | `pages/DepartmentDetailPage.tsx` | `views/DepartmentDetailView.tsx` | `controllers/useDepartmentDetailController.ts` | Admin, own Leader (read-only)  | `Departments` (order 25, Leader only)      |
+| Departments alias | `/departments`                         | `pages/DepartmentsPage.tsx`      | `views/DepartmentsView.tsx`      | `controllers/useDepartmentsController.ts`      | Admin, Leader (redirected)     | none (alias)                             |
+| Detail alias      | `/departments/:department_id`          | `pages/DepartmentDetailPage.tsx` | `views/DepartmentDetailView.tsx` | `controllers/useDepartmentDetailController.ts` | Admin, own Leader (read-only)  | none (alias)                             |
 
 ## Folder map
 
@@ -87,22 +91,23 @@ There is no `index.ts` barrel; imports are direct and explicit.
 The app shell auto-discovers feature routes via `import.meta.glob` in
 `app/routes/collectRoutes.ts`, so there is no central route list to edit.
 
-`routes.tsx` registers:
+`routes.tsx` registers (with `ROLES = ["admin", "department_leader"]`):
 
 ```ts
 {
   id: "departments",
   path: "/:club_id/departments",
   title: "Departments",
-  roles: ["admin"],
-  nav: { label: "Departments", order: 25 },
+  roles: ROLES,
+  nav: { label: "Departments", order: 25, roles: ["admin"] },
   component: lazy(() => import("./pages/DepartmentsPage")),
 },
 {
   id: "department-detail",
   path: "/:club_id/departments/:department_id",
   title: "Department",
-  roles: ["admin"],
+  roles: ROLES,
+  nav: { label: "Departments", order: 25, roles: ["department_leader"] },
   component: lazy(() => import("./pages/DepartmentDetailPage")),
 }
 ```
@@ -111,9 +116,14 @@ Plus two aliases without `nav`: `/departments` and `/departments/:department_id`
 
 Notes:
 
-- `roles: ["admin"]` hides the sidebar entry from Department Leaders; the
-  backend still enforces admin access with `403`.
-- `buildNav` fills `:club_id` from the signed-in account's `club_id`.
+- `roles` allows both roles to render these pages. The backend enforces admin
+  access on list/mutations and own-department access on `GET /{department_id}`
+  with `403`.
+- `nav.roles` gives each role one **Departments** sidebar entry at order 25:
+  Admins go to `/<club_id>/departments`, while Leaders go directly to
+  `/<club_id>/departments/<their department_id>` (no sidebar entry if the Leader
+  has no department assigned).
+- `buildNav` fills `:club_id` and `:department_id` from the signed-in account.
 - Cards navigate to the club-scoped detail route
   `/<club_id>/departments/<department_id>`.
 - The short `/departments/:department_id` alias falls back to
@@ -153,6 +163,10 @@ the API directly.
 - modal state: `formOpen`, `editingDepartment`, `isSubmitting`, `formError`,
   `deletingDepartment`, `isDeleting`;
 - search debounce (`250 ms`) and cancellation of stale responses;
+- leader handling: if `user.role === "department_leader"`, it never calls the
+  admin-only list endpoint. Instead it replaces the history entry with
+  `/<club_id>/departments/<user.department_id>` (or shows
+  "No department is assigned to your account." when no department is linked);
 - API calls and toasts:
   - `listDepartments(clubId, debouncedQuery)` on mount, search change, or retry;
   - `createDepartment` / `updateDepartment` → success toast + reload (creating
@@ -164,9 +178,13 @@ the API directly.
 
 `useDepartmentDetailController.ts` owns:
 
-- `department`, `loading`, `notFound`, `error`;
+- `department`, `loading`, `notFound`, `error`, `canManage`;
 - modal state: `formOpen`, `isSubmitting`, `formError`, `deleteOpen`,
   `isDeleting`;
+- leader handling: `canManage` is true only for Admins. A Leader requesting a
+  different `department_id` is replaced with their own detail URL; all edit and
+  delete handlers are no-ops for Leaders, and the back button goes to their
+  dashboard (`getHomePath(user)`) instead of looping back to the list;
 - `getDepartment(clubId, department_id)` on mount or retry (`404` maps to
   `notFound`), `updateDepartment` on edit, `deleteDepartment` on delete
   (navigates back to `/${clubId}/departments` after success).
@@ -222,30 +240,38 @@ and is capped at 150 characters to match the backend schema.
 
 **Interactions:**
 
-- Typing in search updates the query state; after a 250 ms debounce the
-  controller calls `GET /clubs/{club_id}/departments?search=<term>`.
-- **Create department** opens `DepartmentFormModal` in create mode.
-- **Edit** opens `DepartmentFormModal` prefilled with that department.
-- **Delete** opens a confirmation dialog with that department's name.
+- **Admin**: typing in search updates the query state; after a 250 ms debounce
+  the controller calls `GET /clubs/{club_id}/departments?search=<term>`.
+- **Admin**: **Create department** opens `DepartmentFormModal` in create mode;
+  **Edit** opens it prefilled with that department; **Delete** opens a
+  confirmation dialog with that department's name.
 - **View department** navigates to `/<club_id>/departments/<id>`.
 - **Try again** increments `reloadKey` to re-run the current request.
+- **Department Leader**: opening this URL immediately redirects to
+  `/<club_id>/departments/<their department_id>` (replace, no `403` and no list
+  request); if no department is linked, an error message is shown.
 
 ### Department detail (`/:club_id/departments/:department_id`)
 
 **What it shows:**
 
-- Loading state, error panel with **Try again** and **Back to departments**, or
-  a “Department not found” panel for a `404`.
+- Loading state, error panel with **Try again** and a role-dependent back
+  button, or a “Department not found” panel for a `404`.
 - Hero with the department color accent, “Department overview” badge, name,
-  description, **All departments** back link, **Edit department**, and
-  **Delete department**.
+  description, and a back link (**All departments** for Admins,
+  **Back to dashboard** for Leaders).
+- For Admins: **Edit department** and **Delete department** buttons. For
+  Leaders: a **Read-only view** badge instead.
 - Stat tiles for calendar color (hex + swatch) and creation date.
 - A note that department events and members will appear once those APIs are
   connected.
 
 **Interactions:**
 
-- **All departments** navigates to `/<club_id>/departments`.
+- **All departments** (Admin) navigates to `/<club_id>/departments`;
+  **Back to dashboard** (Leader) navigates to `getHomePath(user)`.
+- A Leader opening another department's URL is redirected to their own detail
+  page.
 - **Edit department** opens `DepartmentFormModal` in edit mode and updates the
   displayed department on success.
 - **Delete department** opens the delete confirmation; on success the controller
@@ -279,17 +305,19 @@ the exact backend message is surfaced in an error toast.
 ## Navigation
 
 ```text
-sidebar "Departments" ──▶ /<club_id>/departments
-                                │ View department
-                                ▼
-                  /<club_id>/departments/<department_id>
-                                │ All departments
-                                └──────────▶ /<club_id>/departments
+sidebar "Departments" (Admin)  ──▶ /<club_id>/departments
+                                        │ View department
+                                        ▼
+sidebar "Departments" (Leader) ──▶ /<club_id>/departments/<own_id> (read-only)
+Leader opening the list URL ──────▶ /<club_id>/departments/<own_id> (redirect)
+                                        │ All departments (Admin) / Back to dashboard (Leader)
+                                        └──────────▶ /<club_id>/departments  or  getHomePath(user)
 ```
 
 - Navigation uses `useNavigate()` from `app/router/useRouter` (SPA navigation).
-- The sidebar entry is registered by the route (`nav.label = "Departments"`)
-  and appears only for Admin accounts.
+- Both roles see a **Departments** sidebar entry at order 25: `nav.roles:
+  ["admin"]` on the list route and `nav.roles: ["department_leader"]` on the
+  detail route, whose `:department_id` is filled from the leader's account.
 - Short aliases `/departments` and `/departments/:department_id` keep older
   links working; these controllers take the club id from `useAuth()` when the
   URL has no `:club_id`.
@@ -326,6 +354,7 @@ interface DepartmentDetailController {
   loading: boolean;
   notFound: boolean;
   error: string;
+  canManage: boolean;
   formOpen: boolean;
   isSubmitting: boolean;
   formError: string;
@@ -421,7 +450,7 @@ until the events and members APIs are wired.
   responses; the user must sign in again.
 - Client-side role filtering hides the nav from Department Leaders, but full
   role-based route guarding is still a later task; the backend enforces admin
-  access on every endpoint.
+  access on list/mutations and own-department access on detail reads.
 - There is no frontend test suite for this feature; verification is the build
   plus the manual checks below.
 
@@ -462,5 +491,8 @@ Manual checks (with backend and local Supabase running):
    navigation back to the list (or the card disappearing).
 10. Open an unknown department id and confirm the “Department not found” panel.
 11. Stop the backend and confirm the friendly error panel with **Try again**.
-12. Sign in as a Department Leader and confirm the Departments nav item is not
-    shown (and the API would return `403`).
+12. Sign in as a Department Leader and confirm the **Departments** sidebar entry
+    is shown and opens `/<club_id>/departments/<own department_id>` with
+    read-only content (no edit/delete buttons, no `403`). Open
+    `/<club_id>/departments` directly and confirm it redirects to the same
+    page, and that opening another department's id redirects back to your own.
