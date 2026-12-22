@@ -4,9 +4,9 @@ import { defineRoutes } from "../../app/routes/types";
 /**
  * Departments feature routes (admin only).
  *
- * UI-only for now: pages render dummy data and controller handlers only log.
- * The club-scoped route keeps the sidebar destination; the short `/departments`
- * routes make the detail links easy to open and share.
+ * Pages read and write departments through the club-scoped backend API.
+ * The short `/departments` routes remain as aliases; the detail page falls back
+ * to the signed-in account's club when no `:club_id` is in the URL.
  */
 export default defineRoutes([
   {
@@ -18,6 +18,13 @@ export default defineRoutes([
     component: lazy(() => import("./pages/DepartmentsPage")),
   },
   {
+    id: "department-detail",
+    path: "/:club_id/departments/:department_id",
+    title: "Department",
+    roles: ["admin"],
+    component: lazy(() => import("./pages/DepartmentDetailPage")),
+  },
+  {
     id: "departments-index",
     path: "/departments",
     title: "Departments",
@@ -25,7 +32,7 @@ export default defineRoutes([
     component: lazy(() => import("./pages/DepartmentsPage")),
   },
   {
-    id: "department-detail",
+    id: "department-detail-short",
     path: "/departments/:department_id",
     title: "Department",
     roles: ["admin"],

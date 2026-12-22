@@ -4,6 +4,8 @@ import type { Department } from "../types";
 export interface DepartmentCardProps {
   department: Department;
   onView: (departmentId: string) => void;
+  onEdit: (department: Department) => void;
+  onDelete: (department: Department) => void;
 }
 
 function initials(name: string): string {
@@ -13,6 +15,13 @@ function initials(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
+}
+
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleDateString(undefined, { dateStyle: "medium" });
 }
 
 function ArrowIcon() {
@@ -28,7 +37,7 @@ function ArrowIcon() {
  * A single department card. Presentational only: hover effects are visual,
  * the click calls the controller-provided handler.
  */
-export function DepartmentCard({ department, onView }: DepartmentCardProps) {
+export function DepartmentCard({ department, onView, onEdit, onDelete }: DepartmentCardProps) {
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-ui-lg border border-ui-border bg-ui-surface shadow-ui-sm transition duration-200 hover:-translate-y-1 hover:border-ui-primary hover:shadow-ui-lg">
       {/* Data-driven accent (department color, not a theme token) */}
@@ -49,25 +58,49 @@ export function DepartmentCard({ department, onView }: DepartmentCardProps) {
 
         <div className="mt-6 space-y-3">
           <h2 className="text-2xl font-bold tracking-tight text-ui-text">{department.name}</h2>
-          <p className="line-clamp-3 text-sm leading-7 text-ui-text-muted">{department.description}</p>
+          <p className="line-clamp-3 text-sm leading-7 text-ui-text-muted">
+            {department.description || "No description yet."}
+          </p>
         </div>
 
         <div className="mt-6 grid grid-cols-2 gap-3 rounded-ui-md bg-ui-surface-2 p-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ui-text-muted">Leader</p>
-            <p className="mt-1.5 text-sm font-semibold leading-5 text-ui-text">{department.leaderName}</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ui-text-muted">Color</p>
+            <p className="mt-1.5 flex items-center gap-2 text-sm font-semibold text-ui-text">
+              <span
+                className="h-3 w-3 rounded-full ring-1 ring-ui-border"
+                style={{ backgroundColor: department.color }}
+                aria-hidden="true"
+              />
+              {department.color}
+            </p>
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ui-text-muted">Members</p>
-            <p className="mt-1.5 text-sm font-semibold text-ui-text">{department.membersCount}</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ui-text-muted">Created</p>
+            <p className="mt-1.5 text-sm font-semibold text-ui-text">{formatDate(department.createdAt)}</p>
           </div>
         </div>
 
-        <div className="mt-6 flex flex-col gap-4 border-t border-ui-border pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <span className="inline-flex items-center gap-2 text-xs font-medium text-ui-text-muted">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: department.color }} aria-hidden="true" />
-            Department accent
-          </span>
+        <div className="mt-6 flex flex-col gap-3 border-t border-ui-border pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onEdit(department)}
+              aria-label={`Edit ${department.name} department`}
+            >
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onDelete(department)}
+              aria-label={`Delete ${department.name} department`}
+              className="text-ui-danger"
+            >
+              Delete
+            </Button>
+          </div>
 
           <Button
             variant="secondary"

@@ -1,93 +1,221 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "../../../app/router/useRouter";
+import { useToast } from "../../../shared/ui";
+import { useAuth } from "../../auth/AuthProvider";
+import {
+  createDepartment,
+  deleteDepartment,
+  DepartmentApiError,
+  listDepartments,
+  updateDepartment,
+} from "../api";
+import type { DepartmentPayload } from "../api";
 import type { Department } from "../types";
 
-/** Dummy departments for the UI-only screen. */
-const DUMMY_DEPARTMENTS: Department[] = [
-  {
-    id: "dept-1",
-    name: "External Relations",
-    description:
-      "Builds partnerships with sponsors, guests, and other clubs to grow the club's network and opportunities.",
-    color: "#5355D9",
-    leaderName: "Yassine El Amrani",
-    membersCount: 12,
-  },
-  {
-    id: "dept-2",
-    name: "Events & Logistics",
-    description:
-      "Plans club events from idea to delivery, handling schedules, venues, and on-the-day coordination.",
-    color: "#2E9B6F",
-    leaderName: "Salma Benali",
-    membersCount: 18,
-  },
-  {
-    id: "dept-3",
-    name: "Media & Communication",
-    description:
-      "Creates content, manages social channels, and keeps members and followers informed about club news.",
-    color: "#D97706",
-    leaderName: "Omar Haddad",
-    membersCount: 9,
-  },
-  {
-    id: "dept-4",
-    name: "Development",
-    description:
-      "Builds and maintains the club's digital tools and projects, supporting the team with technical solutions.",
-    color: "#0E9FC6",
-    leaderName: "Imane Kabbaj",
-    membersCount: 7,
-  },
-];
-
-/** Everything the departments view needs from the controller. */
+/** Everything the departments view and its dialogs need from the controller. */
 export interface DepartmentsController {
   departments: Department[];
   query: string;
+  loading: boolean;
+  error: string;
+  formOpen: boolean;
+  editingDepartment: Department | null;
+  isSubmitting: boolean;
+  formError: string;
+  deletingDepartment: Department | null;
+  isDeleting: boolean;
   handleQueryChange: (value: string) => void;
+  handleRetry: () => void;
   handleCreateDepartment: () => void;
+  handleEditDepartment: (department: Department) => void;
+  handleCloseForm: () => void;
+  handleSubmitForm: (payload: DepartmentPayload) => void;
+  handleDeleteDepartment: (department: Department) => void;
+  handleCloseDelete: () => void;
+  handleConfirmDelete: () => void;
   handleViewDepartment: (departmentId: string) => void;
 }
 
-/**
- * Departments controller (UI only).
- *
- * It owns the dummy data and exposes handlers. Real data/loading will replace
- * this later; for now handlers only log.
- */
+/** Debounce period for search-as-you-type requests. */
+const SEARCH_DELAY_MS = 250;
+
+/** Departments controller backed by the club-scoped CRUD API. */
 export function useDepartmentsController(): DepartmentsController {
-  const [query, setQuery] = useState("");
+  const { user } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
+  const clubId = user?.club_id ?? "";
+
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingDepartment, setEditingDepartment] = useState<Department | null>(
+    null,
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  const [deletingDepartment, setDeletingDepartment] =
+    useState<Department | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedQuery(query.trim()),
+      SEARCH_DELAY_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    if (!clubId) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+
+    listDepartments(clubId, debouncedQuery)
+      .then((rows) => {
+        if (!cancelled) setDepartments(rows);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error ? err.message : "Could not load departments.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clubId, debouncedQuery, reloadKey]);
+
+  const handleRetry = useCallback(() => setReloadKey((key) => key + 1), []);
 
   function handleQueryChange(value: string) {
-    console.log("departments:query", value);
     setQuery(value);
   }
 
   function handleCreateDepartment() {
-    console.log("departments:create");
+    setEditingDepartment(null);
+    setFormError("");
+    setFormOpen(true);
+  }
+
+  function handleEditDepartment(department: Department) {
+    setEditingDepartment(department);
+    setFormError("");
+    setFormOpen(true);
+  }
+
+  function handleCloseForm() {
+    if (isSubmitting) return;
+    setFormOpen(false);
+    setFormError("");
+  }
+
+  async function handleSubmitForm(payload: DepartmentPayload) {
+    if (isSubmitting || !clubId) return;
+    setIsSubmitting(true);
+    setFormError("");
+
+    const editing = editingDepartment;
+    try {
+      if (editing) {
+        await updateDepartment(clubId, editing.id, payload);
+        toast.success("Department updated.");
+      } else {
+        await createDepartment(clubId, payload);
+        setQuery("");
+        toast.success("Department created.");
+      }
+      setFormOpen(false);
+      handleRetry();
+    } catch (err) {
+      if (
+        err instanceof DepartmentApiError &&
+        [400, 409, 422].includes(err.status)
+      ) {
+        setFormError(err.message);
+      } else {
+        toast.error(
+          err instanceof Error ? err.message : "Could not save the department.",
+          { title: "Save failed" },
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handleDeleteDepartment(department: Department) {
+    setDeletingDepartment(department);
+  }
+
+  function handleCloseDelete() {
+    if (isDeleting) return;
+    setDeletingDepartment(null);
+  }
+
+  async function handleConfirmDelete() {
+    const department = deletingDepartment;
+    if (isDeleting || !clubId || !department) return;
+    setIsDeleting(true);
+
+    try {
+      await deleteDepartment(clubId, department.id);
+      setDeletingDepartment(null);
+      toast.success(`Deleted ${department.name}.`);
+      handleRetry();
+    } catch (err) {
+      setDeletingDepartment(null);
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete the department.",
+        { title: "Delete failed" },
+      );
+    } finally {
+      setIsDeleting(false);
+    }
   }
 
   function handleViewDepartment(departmentId: string) {
-    console.log("departments:view", departmentId);
-    navigate(`/departments/${departmentId}`);
+    navigate(
+      `/${encodeURIComponent(clubId)}/departments/${encodeURIComponent(departmentId)}`,
+    );
   }
-
-  const normalizedQuery = query.trim().toLowerCase();
-  const departments = normalizedQuery
-    ? DUMMY_DEPARTMENTS.filter((department) => {
-        const haystack = `${department.name} ${department.description} ${department.leaderName}`.toLowerCase();
-        return haystack.includes(normalizedQuery);
-      })
-    : DUMMY_DEPARTMENTS;
 
   return {
     departments,
     query,
+    loading,
+    error,
+    formOpen,
+    editingDepartment,
+    isSubmitting,
+    formError,
+    deletingDepartment,
+    isDeleting,
     handleQueryChange,
+    handleRetry,
     handleCreateDepartment,
+    handleEditDepartment,
+    handleCloseForm,
+    handleSubmitForm,
+    handleDeleteDepartment,
+    handleCloseDelete,
+    handleConfirmDelete,
     handleViewDepartment,
   };
 }

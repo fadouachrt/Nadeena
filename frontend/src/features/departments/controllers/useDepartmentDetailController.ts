@@ -1,208 +1,182 @@
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "../../../app/router/useRouter";
-import type { DepartmentDetail } from "../types";
+import { useToast } from "../../../shared/ui";
+import { useAuth } from "../../auth/AuthProvider";
+import {
+  deleteDepartment,
+  DepartmentApiError,
+  getDepartment,
+  updateDepartment,
+} from "../api";
+import type { DepartmentPayload } from "../api";
+import type { Department } from "../types";
 
-/**
- * Dummy detail records. Keys match the ids used by the departments list so
- * `/departments/dept-1` ... `/departments/dept-4` can be opened directly.
- */
-const DUMMY_DEPARTMENT_DETAILS: Record<string, DepartmentDetail> = {
-  "dept-1": {
-    id: "dept-1",
-    name: "External Relations",
-    description:
-      "Builds partnerships with sponsors, guests, and other clubs to grow the club's network and opportunities.",
-    color: "#5355D9",
-    leaderName: "Yassine El Amrani",
-    membersCount: 12,
-    email: "external@nadeena.club",
-    meetingSchedule: "Every Tuesday · 18:30",
-    focusAreas: ["Partnerships", "Sponsorship", "Community outreach"],
-    events: [
-      {
-        id: "evt-er-1",
-        title: "Partner meetup: Spring edition",
-        date: "12 Apr · 19:00",
-        location: "Main hall",
-        status: "approved",
-      },
-      {
-        id: "evt-er-2",
-        title: "Sponsor visit preparation",
-        date: "28 Apr · 16:00",
-        location: "Club office",
-        status: "in_progress",
-      },
-    ],
-    members: [
-      { id: "mem-er-1", fullName: "Yassine El Amrani", position: "Department leader", email: "yassine@uni.edu" },
-      { id: "mem-er-2", fullName: "Lina Bouchaib", position: "Partnerships coordinator", email: "lina@uni.edu" },
-      { id: "mem-er-3", fullName: "Mehdi Idrissi", position: "Sponsorship associate", email: "mehdi@uni.edu" },
-      { id: "mem-er-4", fullName: "Nora El Fassi", position: "Outreach member", email: "nora@uni.edu" },
-    ],
-  },
-  "dept-2": {
-    id: "dept-2",
-    name: "Events & Logistics",
-    description:
-      "Plans club events from idea to delivery, handling schedules, venues, and on-the-day coordination.",
-    color: "#2E9B6F",
-    leaderName: "Salma Benali",
-    membersCount: 18,
-    email: "events@nadeena.club",
-    meetingSchedule: "Every Wednesday · 17:00",
-    focusAreas: ["Planning", "Venues", "On-site delivery"],
-    events: [
-      {
-        id: "evt-el-1",
-        title: "Annual club gathering",
-        date: "05 May · 14:00",
-        location: "University campus",
-        status: "approved",
-      },
-      {
-        id: "evt-el-2",
-        title: "Volunteer briefing",
-        date: "02 May · 18:00",
-        location: "Meeting room B",
-        status: "suggested",
-      },
-      {
-        id: "evt-el-3",
-        title: "Setup and rehearsal",
-        date: "04 May · 10:00",
-        location: "Main hall",
-        status: "in_progress",
-      },
-    ],
-    members: [
-      { id: "mem-el-1", fullName: "Salma Benali", position: "Department leader", email: "salma@uni.edu" },
-      { id: "mem-el-2", fullName: "Karim Nassiri", position: "Logistics coordinator", email: "karim@uni.edu" },
-      { id: "mem-el-3", fullName: "Aya Moumen", position: "Scheduling associate", email: "aya@uni.edu" },
-      { id: "mem-el-4", fullName: "Bilal Amrani", position: "Volunteer lead", email: "bilal@uni.edu" },
-    ],
-  },
-  "dept-3": {
-    id: "dept-3",
-    name: "Media & Communication",
-    description:
-      "Creates content, manages social channels, and keeps members and followers informed about club news.",
-    color: "#D97706",
-    leaderName: "Omar Haddad",
-    membersCount: 9,
-    email: "media@nadeena.club",
-    meetingSchedule: "Every Thursday · 16:30",
-    focusAreas: ["Content", "Social media", "Brand"],
-    events: [
-      {
-        id: "evt-mc-1",
-        title: "Campaign kickoff: Club stories",
-        date: "18 Apr · 11:00",
-        location: "Studio",
-        status: "approved",
-      },
-      {
-        id: "evt-mc-2",
-        title: "Photography workshop",
-        date: "24 Apr · 15:00",
-        location: "Library",
-        status: "suggested",
-      },
-    ],
-    members: [
-      { id: "mem-mc-1", fullName: "Omar Haddad", position: "Department leader", email: "omar@uni.edu" },
-      { id: "mem-mc-2", fullName: "Sofia Rahmani", position: "Content editor", email: "sofia@uni.edu" },
-      { id: "mem-mc-3", fullName: "Zineb Allami", position: "Social media manager", email: "zineb@uni.edu" },
-      { id: "mem-mc-4", fullName: "Ali Tazi", position: "Photographer", email: "ali@uni.edu" },
-    ],
-  },
-  "dept-4": {
-    id: "dept-4",
-    name: "Development",
-    description:
-      "Builds and maintains the club's digital tools and projects, supporting the team with technical solutions.",
-    color: "#0E9FC6",
-    leaderName: "Imane Kabbaj",
-    membersCount: 7,
-    email: "dev@nadeena.club",
-    meetingSchedule: "Every Friday · 19:00",
-    focusAreas: ["Web app", "Automation", "Technical support"],
-    events: [
-      {
-        id: "evt-dev-1",
-        title: "Product sync: member portal",
-        date: "20 Apr · 18:00",
-        location: "Online",
-        status: "in_progress",
-      },
-    ],
-    members: [
-      { id: "mem-dev-1", fullName: "Imane Kabbaj", position: "Department leader", email: "imane@uni.edu" },
-      { id: "mem-dev-2", fullName: "Tariq Benjelloun", position: "Frontend developer", email: "tariq@uni.edu" },
-      { id: "mem-dev-3", fullName: "Hajar Idrissi", position: "Backend developer", email: "hajar@uni.edu" },
-      { id: "mem-dev-4", fullName: "Youssef Alaoui", position: "QA associate", email: "youssef@uni.edu" },
-    ],
-  },
-};
-
-/** Everything the department detail view needs from the controller. */
+/** Everything the department detail view and its dialogs need. */
 export interface DepartmentDetailController {
-  /** Id read from `/departments/:department_id`. */
   departmentId: string | undefined;
-  /** Dummy record, or null when the id is unknown. */
-  department: DepartmentDetail | null;
+  department: Department | null;
+  loading: boolean;
+  /** True when the API returned 404 for this department. */
+  notFound: boolean;
+  error: string;
+  formOpen: boolean;
+  isSubmitting: boolean;
+  formError: string;
+  deleteOpen: boolean;
+  isDeleting: boolean;
   handleBackToDepartments: () => void;
-  handleAddEvent: () => void;
-  handleViewAllEvents: () => void;
-  handleViewEvent: (eventId: string) => void;
-  handleViewMembers: () => void;
-  handleViewMember: (memberId: string) => void;
+  handleRetry: () => void;
+  handleEditDepartment: () => void;
+  handleCloseForm: () => void;
+  handleSubmitForm: (payload: DepartmentPayload) => void;
+  handleDeleteDepartment: () => void;
+  handleCloseDelete: () => void;
+  handleConfirmDelete: () => void;
 }
 
-/**
- * Department detail controller (UI only).
- *
- * Reads the route param, selects dummy data, and logs action handlers.
- */
+/** Detail controller backed by GET/PATCH/DELETE /clubs/{club_id}/departments/{id}. */
 export function useDepartmentDetailController(): DepartmentDetailController {
-  const { department_id } = useParams();
+  const { club_id, department_id } = useParams();
+  const { user } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
+  const clubId = club_id ?? user?.club_id ?? "";
 
-  const department = department_id ? DUMMY_DEPARTMENT_DETAILS[department_id] ?? null : null;
+  const [department, setDepartment] = useState<Department | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!clubId || !department_id) {
+      setLoading(false);
+      setNotFound(true);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    setNotFound(false);
+
+    getDepartment(clubId, department_id)
+      .then((row) => {
+        if (!cancelled) setDepartment(row);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof DepartmentApiError && err.status === 404) {
+          setNotFound(true);
+          setDepartment(null);
+        } else {
+          setError(err instanceof Error ? err.message : "Could not load the department.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clubId, department_id, reloadKey]);
+
+  const handleRetry = useCallback(() => setReloadKey((key) => key + 1), []);
 
   function handleBackToDepartments() {
-    console.log("department-detail:back");
-    navigate("/departments");
+    navigate(`/${encodeURIComponent(clubId)}/departments`);
   }
 
-  function handleAddEvent() {
-    console.log("department-detail:add-event", department_id);
+  function handleEditDepartment() {
+    setFormError("");
+    setFormOpen(true);
   }
 
-  function handleViewAllEvents() {
-    console.log("department-detail:view-all-events", department_id);
+  function handleCloseForm() {
+    if (isSubmitting) return;
+    setFormOpen(false);
+    setFormError("");
   }
 
-  function handleViewEvent(eventId: string) {
-    console.log("department-detail:view-event", eventId);
+  async function handleSubmitForm(payload: DepartmentPayload) {
+    if (isSubmitting || !clubId || !department_id) return;
+    setIsSubmitting(true);
+    setFormError("");
+
+    try {
+      const updated = await updateDepartment(clubId, department_id, payload);
+      setDepartment(updated);
+      setFormOpen(false);
+      toast.success("Department updated.");
+    } catch (err) {
+      if (err instanceof DepartmentApiError && [400, 409, 422].includes(err.status)) {
+        setFormError(err.message);
+      } else {
+        toast.error(
+          err instanceof Error ? err.message : "Could not save the department.",
+          { title: "Save failed" },
+        );
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
-  function handleViewMembers() {
-    console.log("department-detail:view-members", department_id);
+  function handleDeleteDepartment() {
+    setDeleteOpen(true);
   }
 
-  function handleViewMember(memberId: string) {
-    console.log("department-detail:view-member", memberId);
+  function handleCloseDelete() {
+    if (isDeleting) return;
+    setDeleteOpen(false);
+  }
+
+  async function handleConfirmDelete() {
+    if (isDeleting || !clubId || !department_id) return;
+    setIsDeleting(true);
+
+    try {
+      await deleteDepartment(clubId, department_id);
+      setDeleteOpen(false);
+      toast.success(`Deleted ${department?.name ?? "department"}.`);
+      handleBackToDepartments();
+    } catch (err) {
+      setDeleteOpen(false);
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete the department.",
+        { title: "Delete failed" },
+      );
+    } finally {
+      setIsDeleting(false);
+    }
   }
 
   return {
     departmentId: department_id,
     department,
+    loading,
+    notFound,
+    error,
+    formOpen,
+    isSubmitting,
+    formError,
+    deleteOpen,
+    isDeleting,
     handleBackToDepartments,
-    handleAddEvent,
-    handleViewAllEvents,
-    handleViewEvent,
-    handleViewMembers,
-    handleViewMember,
+    handleRetry,
+    handleEditDepartment,
+    handleCloseForm,
+    handleSubmitForm,
+    handleDeleteDepartment,
+    handleCloseDelete,
+    handleConfirmDelete,
   };
 }
 

@@ -5,9 +5,14 @@ import type { Department } from "../types";
 export interface DepartmentsViewProps {
   departments: Department[];
   query: string;
+  loading: boolean;
+  error: string;
   onQueryChange: (value: string) => void;
+  onRetry: () => void;
   onCreateDepartment: () => void;
   onViewDepartment: (departmentId: string) => void;
+  onEditDepartment: (department: Department) => void;
+  onDeleteDepartment: (department: Department) => void;
 }
 
 function PlusIcon() {
@@ -54,24 +59,19 @@ function StatPill({ label, value }: { label: string; value: number }) {
   );
 }
 
-/**
- * Departments screen (UI only).
- *
- * Modern, spacious presentation. Data and handlers come from the controller;
- * this component renders only.
- */
+/** Departments screen connected to the backend CRUD API. */
 export function DepartmentsView({
   departments,
   query,
+  loading,
+  error,
   onQueryChange,
+  onRetry,
   onCreateDepartment,
   onViewDepartment,
+  onEditDepartment,
+  onDeleteDepartment,
 }: DepartmentsViewProps) {
-  const totalMembers = departments.reduce(
-    (sum, department) => sum + department.membersCount,
-    0,
-  );
-
   return (
     // AppLayout already adds the page gutters (.app-content). This component
     // only owns internal spacing so the page never gets double padding.
@@ -111,8 +111,6 @@ export function DepartmentsView({
 
             <div className="flex flex-wrap gap-3 pt-2">
               <StatPill label="Departments" value={departments.length} />
-              <StatPill label="Members" value={totalMembers} />
-              <StatPill label="Leaders" value={departments.length} />
             </div>
           </div>
 
@@ -134,7 +132,8 @@ export function DepartmentsView({
         <div className="w-full md:max-w-xl">
           <Input
             label="Search departments"
-            placeholder="Search by name, leader, or description"
+            placeholder="Search by department or leader name"
+            maxLength={150}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
           />
@@ -157,14 +156,30 @@ export function DepartmentsView({
         </div>
       </section>
 
-      {/* Grid */}
-      {departments.length > 0 ? (
+      {error ? (
+        <section className="rounded-ui-lg border border-ui-border bg-ui-surface px-6 py-12 text-center shadow-ui-sm">
+          <h2 className="text-xl font-bold text-ui-text">Could not load departments</h2>
+          <p role="alert" className="mx-auto mt-2 max-w-md text-sm text-ui-text-muted">
+            {error}
+          </p>
+          <div className="mt-6 flex justify-center">
+            <Button onClick={onRetry}>Try again</Button>
+          </div>
+        </section>
+      ) : loading ? (
+        <p role="status" className="py-12 text-center text-sm text-ui-text-muted">
+          Loading departments…
+        </p>
+      ) : departments.length > 0 ? (
+        /* Grid */
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
           {departments.map((department) => (
             <DepartmentCard
               key={department.id}
               department={department}
               onView={onViewDepartment}
+              onEdit={onEditDepartment}
+              onDelete={onDeleteDepartment}
             />
           ))}
         </div>
@@ -190,20 +205,6 @@ export function DepartmentsView({
           </div>
         </section>
       )}
-
-      {/* Status note */}
-      <div className="flex flex-col gap-3 rounded-ui-lg border border-ui-border bg-ui-tone-info-bg px-5 py-4 text-sm leading-6 text-ui-tone-info-fg sm:flex-row sm:items-center sm:gap-4">
-        <span
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ui-surface text-sm font-bold"
-          aria-hidden="true"
-        >
-          i
-        </span>
-        <p>
-          This is an interface preview. Department actions are handled by the
-          controller and currently only write to the console.
-        </p>
-      </div>
     </div>
   );
 }
