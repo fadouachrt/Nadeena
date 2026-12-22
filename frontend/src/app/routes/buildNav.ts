@@ -20,7 +20,8 @@ export function buildNav(routes: readonly FeatureRoute[], account: ShellAccount)
 
   routes.forEach((route, index) => {
     if (!route.nav) return;
-    if (route.roles && !route.roles.includes(account.role)) return;
+    const navRoles = route.nav.roles ?? route.roles;
+    if (navRoles && !navRoles.includes(account.role)) return;
 
     const to = buildPath(route.path, {
       club_id: account.club_id,

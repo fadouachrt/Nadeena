@@ -1,15 +1,17 @@
 """P4-07/P4-08 - Department-scoped finance records and dashboard summary."""
+
 from datetime import date
 from decimal import Decimal
-from typing import Literal, Optional
+from typing import Literal
 from uuid import UUID
 
+from app.auth.utils import CurrentUser, get_current_user
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from supabase import Client
 
-from app.deps import CurrentUser, get_current_user, get_db
 from app.routers.events import check_club_access
+from app.shared import get_db
 
 router = APIRouter(prefix="/clubs/{club_id}/finances", tags=["finances"])
 
@@ -24,25 +26,25 @@ IncomeSource = Literal[
 
 class ExpenseCreate(BaseModel):
     department_id: UUID
-    event_id: Optional[UUID] = None
+    event_id: UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     incurred_at: date = Field(default_factory=date.today)
-    notes: Optional[str] = None
+    notes: str | None = None
 
 
 class IncomeCreate(BaseModel):
-    department_id: Optional[UUID] = None
-    event_id: Optional[UUID] = None
+    department_id: UUID | None = None
+    event_id: UUID | None = None
     source: IncomeSource
     title: str = Field(min_length=1, max_length=200)
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     received_at: date = Field(default_factory=date.today)
-    notes: Optional[str] = None
+    notes: str | None = None
 
 
 class FinanceSummary(BaseModel):
-    allocated_funding: Optional[Decimal]
+    allocated_funding: Decimal | None
     event_budget: Decimal
     income: Decimal
     spent: Decimal
@@ -57,12 +59,12 @@ def _check_access(club_id: UUID, user: CurrentUser) -> None:
         raise HTTPException(403, "A department is required for finance access")
 
 
-def _validate_date_range(date_from: Optional[date], date_to: Optional[date]) -> None:
+def _validate_date_range(date_from: date | None, date_to: date | None) -> None:
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(422, "'from' must be on or before 'to'")
 
 
-def _apply_date_filters(query, column: str, date_from: Optional[date], date_to: Optional[date]):
+def _apply_date_filters(query, column: str, date_from: date | None, date_to: date | None):
     _validate_date_range(date_from, date_to)
     if date_from is not None:
         query = query.gte(column, date_from.isoformat())
@@ -84,9 +86,7 @@ def _ensure_department(club_id: UUID, department_id: UUID, db: Client) -> None:
         raise HTTPException(400, "Department does not belong to this club")
 
 
-def _get_event_department(
-    club_id: UUID, event_id: UUID, db: Client
-) -> Optional[UUID]:
+def _get_event_department(club_id: UUID, event_id: UUID, db: Client) -> UUID | None:
     events = (
         db.table("events")
         .select("department_id")
@@ -135,9 +135,9 @@ def create_expense(
 @router.get("/expenses")
 def list_expenses(
     club_id: UUID,
-    department_id: Optional[UUID] = None,
-    date_from: Optional[date] = Query(default=None, alias="from"),
-    date_to: Optional[date] = Query(default=None, alias="to"),
+    department_id: UUID | None = None,
+    date_from: date | None = Query(default=None, alias="from"),
+    date_to: date | None = Query(default=None, alias="to"),
     user: CurrentUser = Depends(get_current_user),
     db: Client = Depends(get_db),
 ):
@@ -196,9 +196,9 @@ def create_income(
 @router.get("/incomes")
 def list_incomes(
     club_id: UUID,
-    department_id: Optional[UUID] = None,
-    date_from: Optional[date] = Query(default=None, alias="from"),
-    date_to: Optional[date] = Query(default=None, alias="to"),
+    department_id: UUID | None = None,
+    date_from: date | None = Query(default=None, alias="from"),
+    date_to: date | None = Query(default=None, alias="to"),
     user: CurrentUser = Depends(get_current_user),
     db: Client = Depends(get_db),
 ):
@@ -223,13 +223,17 @@ def get_finance_summary(
 ):
     _check_access(club_id, user)
     department_id = user.department_id if user.role == "department_leader" else None
-    result = db.rpc(
-        "finance_summary",
-        {
-            "p_club_id": str(club_id),
-            "p_department_id": str(department_id) if department_id else None,
-        },
-    ).execute().data
+    result = (
+        db.rpc(
+            "finance_summary",
+            {
+                "p_club_id": str(club_id),
+                "p_department_id": str(department_id) if department_id else None,
+            },
+        )
+        .execute()
+        .data
+    )
     if not result:
         raise HTTPException(500, "Finance summary returned no result")
     return FinanceSummary(**result[0])

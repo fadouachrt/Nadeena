@@ -7,6 +7,8 @@ export interface NavConfig {
   label: string;
   /** Position in the menu (smaller = higher). Default: 100. */
   order?: number;
+  /** Roles that see this menu entry. Defaults to the route's `roles`. */
+  roles?: readonly Role[];
 }
 
 /**

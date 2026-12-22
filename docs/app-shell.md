@@ -42,8 +42,8 @@ or `useNavigate()`.
 | `id` | yes | Unique id. Two real routes with the same id make the app fail at startup with a clear message. |
 | `path` | yes | Address pattern, for example `/:club_id/events/:event_id`. Use the paths of the functional specification (section 1.2). |
 | `component` | yes | The page (`lazy(() => import(...))` is supported; a loading text is shown meanwhile). |
-| `roles` | no | `["admin"]`, `["department_leader"]` or both. Who sees the **menu entry**. Default: both. |
-| `nav` | no | `{ label, order? }` adds a sidebar entry. `order` sorts the menu (default 100). |
+| `roles` | no | `["admin"]`, `["department_leader"]` or both. Who may **render** the page and the default roles for the **menu entry**. Default: both. |
+| `nav` | no | `{ label, order?, roles? }` adds a sidebar entry. `order` sorts the menu (default 100); `roles` overrides the route's `roles` for the menu entry only (for example an Admin-only menu entry on a page Leaders can still open by URL). |
 | `title` | no | Top bar title. Default: the menu label. |
 
 Rules to know:

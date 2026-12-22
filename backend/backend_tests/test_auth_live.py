@@ -80,9 +80,7 @@ def live_supabase() -> LiveSupabase:
     """Skip live tests when local Supabase is not configured."""
     client = _local_supabase()
     if client is None:
-        pytest.skip(
-            "Set SUPABASE_URL (localhost) and SUPABASE_SERVICE_KEY to run live auth tests"
-        )
+        pytest.skip("Set SUPABASE_URL (localhost) and SUPABASE_SERVICE_KEY to run live auth tests")
     return client
 
 
@@ -103,9 +101,7 @@ def registered_admin(live_supabase: LiveSupabase) -> Iterator[RegisteredAdmin]:
     try:
         yield RegisteredAdmin(request=request, response=response)
     finally:
-        live_supabase.service.table("clubs").delete().eq(
-            "id", str(response.club_id)
-        ).execute()
+        live_supabase.service.table("clubs").delete().eq("id", str(response.club_id)).execute()
         live_supabase.service.auth.admin.delete_user(str(response.user_id))
 
 

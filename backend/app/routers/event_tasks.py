@@ -3,19 +3,17 @@
 Depends on P2-01 (events.py). Only an Admin or the organizing Leader
 (leader of the event's department) can use these endpoints.
 """
-from typing import Literal, Optional
+
+from typing import Literal
 from uuid import UUID
 
+from app.auth.utils import CurrentUser, get_current_user
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from supabase import Client
 
-from app.routers.events import (
-    CurrentUser,
-    check_club_access,
-    get_current_user,
-    get_db,
-)
+from app.routers.events import check_club_access
+from app.shared import get_db
 
 router = APIRouter(prefix="/clubs/{club_id}/events/{event_id}/tasks", tags=["tasks"])
 
@@ -26,7 +24,7 @@ CLOSED_EVENT_STATUSES = ("rejected", "cancelled")
 # ---------- schemas ----------
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: Optional[str] = None
+    description: str | None = None
 
 
 class AssignBody(BaseModel):
@@ -40,21 +38,14 @@ class StatusBody(BaseModel):
 # ---------- helpers ----------
 def can_manage_tasks(user: CurrentUser, event_department_id: str) -> bool:
     return user.role == "admin" or (
-        user.role == "department_leader"
-        and str(user.department_id) == str(event_department_id)
+        user.role == "department_leader" and str(user.department_id) == str(event_department_id)
     )
 
 
-def load_event_for_management(
-    club_id: UUID, event_id: UUID, user: CurrentUser, db: Client
-) -> dict:
+def load_event_for_management(club_id: UUID, event_id: UUID, user: CurrentUser, db: Client) -> dict:
     check_club_access(club_id, user)
     res = (
-        db.table("events")
-        .select("*")
-        .eq("club_id", str(club_id))
-        .eq("id", str(event_id))
-        .execute()
+        db.table("events").select("*").eq("club_id", str(club_id)).eq("id", str(event_id)).execute()
     )
     if not res.data:
         raise HTTPException(404, "Event not found")
@@ -147,9 +138,7 @@ def list_tasks(
         .data
     )
     for t in tasks:
-        t["assignee_ids"] = [
-            link["member_id"] for link in links if link["task_id"] == t["id"]
-        ]
+        t["assignee_ids"] = [link["member_id"] for link in links if link["task_id"] == t["id"]]
     return tasks
 
 

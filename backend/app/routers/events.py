@@ -1,30 +1,28 @@
 """P2-01 - Events API: suggest, list by date range, get one.
 
 Stack: FastAPI + Supabase (supabase-py).
-Wire `get_db` and `get_current_user` to the real ones from P1-01 / P4-03.
 """
+
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
 from uuid import UUID
 
+from app.auth.utils import CurrentUser, get_current_user
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from supabase import Client
+
+from app.shared import get_db
 
 router = APIRouter(prefix="/clubs/{club_id}/events", tags=["events"])
 
 PUBLIC_STATUSES = ["approved", "in_progress", "finished"]
 
 
-# Re-exported on purpose: event_lifecycle.py and event_tasks.py import them from here
-from app.deps import CurrentUser, get_current_user, get_db  # noqa: E402,F401
-
-
 # ---------- schemas ----------
 class EventSuggest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: Optional[str] = None
+    description: str | None = None
     start_time: datetime
     end_time: datetime
     requested_budget: Decimal = Field(default=Decimal("0.00"), ge=0)
@@ -46,8 +44,7 @@ def check_club_access(club_id: UUID, user: CurrentUser) -> None:
 
 def can_see_finances(event: dict, user: CurrentUser) -> bool:
     return user.role == "admin" or (
-        user.role == "department_leader"
-        and str(user.department_id) == event["department_id"]
+        user.role == "department_leader" and str(user.department_id) == event["department_id"]
     )
 
 
@@ -108,16 +105,13 @@ def list_events(
         db.table("events")
         .select("*, departments(name, calendar_color)")
         .eq("club_id", str(club_id))
-        .lte("start_time", date_to.isoformat())    # overlaps the range
+        .lte("start_time", date_to.isoformat())  # overlaps the range
         .gte("end_time", date_from.isoformat())
         .order("start_time")
     )
     if user.role == "department_leader":
         # own department: every status; other departments: public statuses only
-        q = q.or_(
-            f"department_id.eq.{user.department_id},"
-            f"status.in.({','.join(PUBLIC_STATUSES)})"
-        )
+        q = q.or_(f"department_id.eq.{user.department_id},status.in.({','.join(PUBLIC_STATUSES)})")
     return [with_department(clean(e, user)) for e in q.execute().data]
 
 
@@ -130,11 +124,7 @@ def get_event(
 ):
     check_club_access(club_id, user)
     res = (
-        db.table("events")
-        .select("*")
-        .eq("club_id", str(club_id))
-        .eq("id", str(event_id))
-        .execute()
+        db.table("events").select("*").eq("club_id", str(club_id)).eq("id", str(event_id)).execute()
     )
     if not res.data:
         raise HTTPException(404, "Event not found")

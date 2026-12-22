@@ -2,10 +2,12 @@
 
 Run from backend/:  python -m pytest
 """
+
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from app.auth.utils import CurrentUser
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -15,7 +17,6 @@ from app.routers.event_tasks import (
     ensure_member_in_club,
     load_event_for_management,
 )
-from app.routers.events import CurrentUser
 from backend_tests.helpers import make_admin, make_club, make_leader
 
 CLUB = make_club().id
@@ -70,7 +71,12 @@ def test_other_department_leader_cannot_manage():
 
 
 def _event(status):
-    return {"id": str(uuid4()), "club_id": str(CLUB), "department_id": str(DEPT_A), "status": status}
+    return {
+        "id": str(uuid4()),
+        "club_id": str(CLUB),
+        "department_id": str(DEPT_A),
+        "status": status,
+    }
 
 
 def test_other_leader_gets_403_on_approved_event():

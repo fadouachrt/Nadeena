@@ -137,17 +137,12 @@ def test_password_reset_redirect_url_uses_frontend_url(
 ) -> None:
     monkeypatch.setenv("FRONTEND_URL", "https://app.example.com/")
 
-    assert (
-        get_password_reset_redirect_url()
-        == "https://app.example.com/reset-password"
-    )
+    assert get_password_reset_redirect_url() == "https://app.example.com/reset-password"
 
 
 def test_router_exposes_login_and_registration_routes() -> None:
     routes = {
-        route.path: route.methods or set()
-        for route in router.routes
-        if isinstance(route, APIRoute)
+        route.path: route.methods or set() for route in router.routes if isinstance(route, APIRoute)
     }
 
     assert "POST" in routes["/auth/register"]
@@ -179,9 +174,9 @@ def test_auth_request_models_expose_swagger_examples(
     model_name: str,
 ) -> None:
     schema = app.openapi()
-    request_ref = schema["paths"][path]["post"]["requestBody"]["content"][
-        "application/json"
-    ]["schema"]["$ref"]
+    request_ref = schema["paths"][path]["post"]["requestBody"]["content"]["application/json"][
+        "schema"
+    ]["$ref"]
 
     assert request_ref.rsplit("/", 1)[-1] == model_name
     assert schema["components"]["schemas"][model_name]["examples"]

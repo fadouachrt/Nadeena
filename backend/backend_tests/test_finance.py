@@ -120,11 +120,13 @@ def test_admin_can_create_income_and_event_sets_department():
     event_id = uuid4()
     user = make_admin(CLUB)
     db = FakeDB(
-        events=[{
-            "id": str(event_id),
-            "club_id": str(CLUB),
-            "department_id": str(DEPARTMENT),
-        }],
+        events=[
+            {
+                "id": str(event_id),
+                "club_id": str(CLUB),
+                "department_id": str(DEPARTMENT),
+            }
+        ],
         departments=[{"id": str(DEPARTMENT), "club_id": str(CLUB)}],
     )
     body = IncomeCreate(
@@ -141,10 +143,12 @@ def test_admin_can_create_income_and_event_sets_department():
 
 
 def test_leader_expense_list_is_scoped_to_own_department():
-    db = FakeDB(expenses=[
-        {"id": "own", "club_id": str(CLUB), "department_id": str(DEPARTMENT)},
-        {"id": "other", "club_id": str(CLUB), "department_id": str(OTHER_DEPARTMENT)},
-    ])
+    db = FakeDB(
+        expenses=[
+            {"id": "own", "club_id": str(CLUB), "department_id": str(DEPARTMENT)},
+            {"id": "other", "club_id": str(CLUB), "department_id": str(OTHER_DEPARTMENT)},
+        ]
+    )
 
     rows = list_expenses(
         CLUB,
@@ -172,13 +176,15 @@ def test_leader_cannot_request_another_departments_expenses():
 
 def test_admin_summary_requests_club_totals():
     db = FakeDB()
-    db.rpc_data = [{
-        "allocated_funding": 36000,
-        "event_budget": 7500,
-        "income": 35750,
-        "spent": 2290,
-        "profit": 33460,
-    }]
+    db.rpc_data = [
+        {
+            "allocated_funding": 36000,
+            "event_budget": 7500,
+            "income": 35750,
+            "spent": 2290,
+            "profit": 33460,
+        }
+    ]
 
     summary = get_finance_summary(CLUB, make_admin(CLUB), db)
 
@@ -191,13 +197,15 @@ def test_admin_summary_requests_club_totals():
 
 def test_leader_summary_requests_only_own_department():
     db = FakeDB()
-    db.rpc_data = [{
-        "allocated_funding": None,
-        "event_budget": 1800,
-        "income": 1250,
-        "spent": 950,
-        "profit": 300,
-    }]
+    db.rpc_data = [
+        {
+            "allocated_funding": None,
+            "event_budget": 1800,
+            "income": 1250,
+            "spent": 950,
+            "profit": 300,
+        }
+    ]
 
     summary = get_finance_summary(CLUB, make_leader(CLUB, DEPARTMENT), db)
 

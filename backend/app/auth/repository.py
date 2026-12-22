@@ -26,6 +26,7 @@ class AuthRepository:
         repository.login("ines@university.edu", "StrongPass1!")
         repository.send_password_reset_email("ines@university.edu", redirect_url)
         repository.reset_password(access_token, "NewStrongPass1!")
+
     """
 
     def __init__(self, db: Client, auth_db: Client | None = None) -> None:
@@ -33,12 +34,31 @@ class AuthRepository:
 
         `auth_db` is optional so existing tests and callers can keep building
         the repository with one client. When omitted, both roles use `db`.
+
+        Args:
+            db: Service-role client used for admin auth, RPC, and table queries.
+            auth_db: Client used for public auth flows such as recovery emails.
+                Defaults to ``db`` when no separate client is supplied.
+
         """
         self.db = db
         self.auth_db = auth_db or db
 
     def create_auth_user(self, email: str, password: str) -> str:
-        """Create the Supabase Auth credential and return its user ID."""
+        """Create the Supabase Auth credential and return its user ID.
+
+        Args:
+            email: Address used as the Supabase login.
+            password: Password accepted by Supabase Auth.
+
+        Raises:
+            AuthServiceError: 409 when the email already has an account.
+            AuthServiceError: 400 when Supabase cannot create the user.
+
+        Returns:
+            The id of the created auth user.
+
+        """
         try:
             response = self.db.auth.admin.create_user(
                 {
@@ -49,16 +69,24 @@ class AuthRepository:
             )
         except Exception as exc:
             if getattr(exc, "code", None) in {"email_exists", "user_already_exists"}:
-                raise AuthServiceError(
-                    409, "An account with this email already exists"
-                ) from exc
-            raise AuthServiceError(
-                400, "Could not create the account with this email"
-            ) from exc
+                raise AuthServiceError(409, "An account with this email already exists") from exc
+            raise AuthServiceError(400, "Could not create the account with this email") from exc
         return str(response.user.id)
 
     def create_club_admin(self, user_id: str, payload: RegisterRequest) -> CreatedClub:
-        """Run the database function that creates the club and Admin rows."""
+        """Run the database function that creates the club and Admin rows.
+
+        Args:
+            user_id: Id of the auth user that owns the Admin account.
+            payload: Validated registration details from the public endpoint.
+
+        Raises:
+            AuthServiceError: 500 when the RPC call fails or returns no row.
+
+        Returns:
+            The ids and role of the newly created club account.
+
+        """
         try:
             response = self.db.rpc(
                 "register_club_admin",
@@ -93,6 +121,15 @@ class AuthRepository:
 
         The response deliberately stays generic: the caller must not learn
         whether the email belongs to an account.
+
+        Args:
+            email: Address entered on the forgot-password screen.
+            redirect_to: Frontend URL that receives the recovery token.
+
+        Raises:
+            AuthServiceError: 429 when Supabase rate-limits the request.
+            AuthServiceError: 500 when the email cannot be sent.
+
         """
         try:
             self.auth_db.auth.reset_password_for_email(
@@ -103,9 +140,7 @@ class AuthRepository:
             if getattr(exc, "code", None) in {"user_not_found"}:
                 return
             if getattr(exc, "status", None) == 429:
-                raise AuthServiceError(
-                    429, "Too many reset requests. Try again later."
-                ) from exc
+                raise AuthServiceError(429, "Too many reset requests. Try again later.") from exc
             raise AuthServiceError(500, "Could not send the reset email") from exc
 
     def reset_password(self, access_token: str, new_password: str) -> None:
@@ -114,6 +149,15 @@ class AuthRepository:
         Supabase issues the token when the user opens the recovery link. The
         admin update is safe here because the token already proves ownership of
         the email address.
+
+        Args:
+            access_token: Token extracted from the Supabase recovery link.
+            new_password: Replacement password supplied by the user.
+
+        Raises:
+            AuthServiceError: 400 when the recovery link is invalid or expired.
+            AuthServiceError: 500 when Supabase cannot update the password.
+
         """
         try:
             response = self.db.auth.get_user(access_token)
@@ -133,7 +177,24 @@ class AuthRepository:
             raise AuthServiceError(500, "Could not update the password") from exc
 
     def authenticate(self, email: str, password: str) -> LoginResult:
-        """Validate the password, then load the user's club account details."""
+        """Validate the password, then load the user's club account details.
+
+        Args:
+            email: Address entered on the login screen.
+            password: Password entered on the login screen.
+
+        Raises:
+            AuthServiceError: 403 when the email address is not confirmed.
+            AuthServiceError: 401 when the credentials are invalid or Supabase
+                does not return a user and session.
+            AuthServiceError: 403 when no club account is linked to the user.
+            AuthServiceError: 409 when multiple club accounts are linked.
+            AuthServiceError: 500 when the account data cannot be mapped.
+
+        Returns:
+            Account details with the Supabase session tokens.
+
+        """
         try:
             auth_response = self.db.auth.sign_in_with_password(
                 {"email": email, "password": password}
@@ -180,7 +241,18 @@ class AuthRepository:
             raise AuthServiceError(500, "Could not load the club account") from exc
 
     def _load_accounts(self, user_id: str) -> list[dict[str, Any]]:
-        """Load every club account linked to the authenticated user."""
+        """Load every club account linked to the authenticated user.
+
+        Args:
+            user_id: Id of the authenticated Supabase user.
+
+        Raises:
+            AuthServiceError: 500 when the query fails or returns bad rows.
+
+        Returns:
+            Account rows with id, club_id, role, and position.
+
+        """
         try:
             data: object = (
                 self.db.table("accounts")
@@ -194,14 +266,23 @@ class AuthRepository:
         return self._rows(data, "Could not load the club account")
 
     def _load_full_name(self, user_id: str) -> str:
-        """Read the profile name that registration stored in `users`."""
+        """Read the profile name that registration stored in `users`.
+
+        Args:
+            user_id: Id of the authenticated Supabase user.
+
+        Raises:
+            AuthServiceError: 500 when the query fails.
+            AuthServiceError: 500 when no profile row is returned.
+            AuthServiceError: 500 when the name is missing or empty.
+
+        Returns:
+            The user's full name.
+
+        """
         try:
             data: object = (
-                self.db.table("users")
-                .select("full_name")
-                .eq("id", user_id)
-                .execute()
-                .data
+                self.db.table("users").select("full_name").eq("id", user_id).execute().data
             )
         except Exception as exc:
             raise AuthServiceError(500, "Could not load the user profile") from exc
@@ -216,7 +297,20 @@ class AuthRepository:
         return full_name
 
     def _load_department_id(self, account_id: str, club_id: str) -> UUID | None:
-        """Read the department from the roster row linked to the account."""
+        """Read the department from the roster row linked to the account.
+
+        Args:
+            account_id: Id of the club account used for sign-in.
+            club_id: Id of the account's club.
+
+        Raises:
+            AuthServiceError: 500 when the query fails.
+            AuthServiceError: 500 when a non-null department id is invalid.
+
+        Returns:
+            The department id for a Department Leader, or None for an Admin.
+
+        """
         try:
             data: object = (
                 self.db.table("roster_members")
