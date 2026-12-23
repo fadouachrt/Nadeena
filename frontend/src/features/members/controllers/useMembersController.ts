@@ -77,7 +77,12 @@ export function useMembersController(): MembersController {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [departmentFilter, setDepartmentFilter] = useState("all");
+  // Preselect the department when arriving from a department page link
+  // (/<club_id>/members?department_id=<id>); ignored server-side for Leaders.
+  const [departmentFilter, setDepartmentFilter] = useState(() => {
+    const param = new URLSearchParams(window.location.search).get("department_id");
+    return param ? param : "all";
+  });
   const [roleFilter, setRoleFilter] = useState("all");
   const [activeTabId, setActiveTabId] = useState<MemberTabId>("all");
   const [currentPage, setCurrentPage] = useState(1);

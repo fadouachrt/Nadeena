@@ -1,6 +1,8 @@
 import { Button } from "../../../shared/ui";
+import { DepartmentMembersCard } from "../components/DepartmentMembersCard";
 import { DepartmentStat } from "../components/DepartmentStat";
 import type { Department } from "../types";
+import type { Member } from "../../members/types";
 
 export interface DepartmentDetailViewProps {
   departmentId: string | undefined;
@@ -10,6 +12,12 @@ export interface DepartmentDetailViewProps {
   error: string;
   /** Admins see edit/delete actions; Leaders see a read-only page. */
   canManage: boolean;
+  previewMembers: readonly Member[];
+  previewTotal: number;
+  previewLoading: boolean;
+  previewError: string;
+  onRetryPreview: () => void;
+  onViewAllMembers: () => void;
   onBackToDepartments: () => void;
   onRetry: () => void;
   onEditDepartment: () => void;
@@ -60,6 +68,12 @@ export function DepartmentDetailView({
   notFound,
   error,
   canManage,
+  previewMembers,
+  previewTotal,
+  previewLoading,
+  previewError,
+  onRetryPreview,
+  onViewAllMembers,
   onBackToDepartments,
   onRetry,
   onEditDepartment,
@@ -169,8 +183,18 @@ export function DepartmentDetailView({
         <DepartmentStat label="Created" value={formatDate(department.createdAt)} icon={<CalendarIcon />} />
       </div>
 
+      <DepartmentMembersCard
+        departmentName={department.name}
+        members={previewMembers}
+        total={previewTotal}
+        loading={previewLoading}
+        error={previewError}
+        onRetry={onRetryPreview}
+        onViewAllMembers={onViewAllMembers}
+      />
+
       <div className="rounded-ui-lg border border-ui-border bg-ui-tone-info-bg px-5 py-4 text-sm leading-6 text-ui-tone-info-fg">
-        Department events and members will appear here once those APIs are connected.
+        Department events will appear here once that API is connected.
       </div>
     </div>
   );

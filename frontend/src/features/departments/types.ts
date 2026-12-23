@@ -17,8 +17,9 @@ export interface DepartmentFormValues {
   calendar_color: string;
 }
 
-/* The event and member APIs are not wired yet; these types are kept for the
- * detail components that will use them once those features are connected. */
+/* The event API is not wired yet; this type is kept for the detail
+ * component that will use it once events are connected. Members preview
+ * rows reuse the members feature's Member type instead. */
 
 /** Event shown on a department detail screen. */
 export interface DepartmentEvent {
@@ -27,12 +28,4 @@ export interface DepartmentEvent {
   date: string;
   location: string;
   status: EventStatus;
-}
-
-/** Member shown on a department detail screen. */
-export interface DepartmentMember {
-  id: string;
-  fullName: string;
-  position: string;
-  email: string;
 }

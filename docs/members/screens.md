@@ -154,7 +154,9 @@ departments page pattern). It contains no logic of its own.
   departments API **for Admins only** — that endpoint is admin-only, and
   leaders never see the filter because the server scopes them anyway;
 - control state: `query` (with a 250 ms `debouncedQuery`), `departmentFilter`
-  (default `"all"`), `roleFilter` (default `"all"`), `activeTabId`
+  (default `"all"`, or the `?department_id=` URL parameter when arriving
+  from a department page's “View all members” link), `roleFilter`
+  (default `"all"`), `activeTabId`
   (`"all"` | `"invitations"`), and `currentPage` (default `1`). Changing
   search or either filter resets the page to 1;
 - the fetch effect: on mount, debounced search, filter, page, or retry, it
