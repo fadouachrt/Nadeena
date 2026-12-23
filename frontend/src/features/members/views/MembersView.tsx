@@ -14,19 +14,20 @@ export interface MembersViewProps {
   query: string;
   departmentFilter: string;
   roleFilter: string;
-  statusFilter: string;
   departmentOptions: readonly SelectOption[];
   roleOptions: readonly SelectOption[];
-  statusOptions: readonly SelectOption[];
+  showDepartmentFilter: boolean;
   membersSummary: string;
-  pageNumbers: readonly number[];
+  totalPages: number;
   currentPage: number;
+  loading: boolean;
+  error: string;
   onQueryChange: (value: string) => void;
   onDepartmentFilterChange: (value: string) => void;
   onRoleFilterChange: (value: string) => void;
-  onStatusFilterChange: (value: string) => void;
   onTabChange: (tabId: MemberTabId) => void;
   onPageChange: (page: number) => void;
+  onRetry: () => void;
   onExportDirectory: () => void;
   onInviteMembers: () => void;
   onManageRolePermissions: () => void;
@@ -83,7 +84,7 @@ function SearchIcon() {
 
 const filterFieldClassName = "w-[calc(50%-0.25rem)] sm:w-44";
 
-/** Members screen (UI only, dummy data): header, stats, tabs, toolbar, table/list. */
+/** Members screen: header, total stat, tabs, toolbar, table/list from the API. */
 export function MembersView({
   members,
   stats,
@@ -92,19 +93,20 @@ export function MembersView({
   query,
   departmentFilter,
   roleFilter,
-  statusFilter,
   departmentOptions,
   roleOptions,
-  statusOptions,
+  showDepartmentFilter,
   membersSummary,
-  pageNumbers,
+  totalPages,
   currentPage,
+  loading,
+  error,
   onQueryChange,
   onDepartmentFilterChange,
   onRoleFilterChange,
-  onStatusFilterChange,
   onTabChange,
   onPageChange,
+  onRetry,
   onExportDirectory,
   onInviteMembers,
   onManageRolePermissions,
@@ -144,7 +146,7 @@ export function MembersView({
       </div>
 
       {/* Stats */}
-      <section aria-label="Membership summary" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <section aria-label="Membership summary" className="grid grid-cols-1 gap-4 sm:max-w-md">
         {stats.map((stat) => (
           <MemberStatCard key={stat.id} stat={stat} />
         ))}
@@ -205,26 +207,23 @@ export function MembersView({
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Select
-                  label={<span className="sr-only">Filter by department</span>}
-                  options={departmentOptions}
-                  value={departmentFilter}
-                  onChange={(event) => onDepartmentFilterChange(event.target.value)}
-                  fieldClassName={filterFieldClassName}
-                />
+                {showDepartmentFilter && (
+                  <Select
+                    label={<span className="sr-only">Filter by department</span>}
+                    options={departmentOptions}
+                    value={departmentFilter}
+                    onChange={(event) => onDepartmentFilterChange(event.target.value)}
+                    fieldClassName={filterFieldClassName}
+                  />
+                )}
                 <Select
                   label={<span className="sr-only">Filter by role</span>}
                   options={roleOptions}
                   value={roleFilter}
                   onChange={(event) => onRoleFilterChange(event.target.value)}
-                  fieldClassName={filterFieldClassName}
-                />
-                <Select
-                  label={<span className="sr-only">Filter by status</span>}
-                  options={statusOptions}
-                  value={statusFilter}
-                  onChange={(event) => onStatusFilterChange(event.target.value)}
-                  fieldClassName={filterFieldClassName}
+                  fieldClassName={
+                    showDepartmentFilter ? filterFieldClassName : "w-full sm:w-44"
+                  }
                 />
               </div>
             </div>
@@ -234,26 +233,57 @@ export function MembersView({
               aria-label="Members directory"
               className="mt-4 overflow-hidden rounded-ui-lg border border-ui-border bg-ui-surface shadow-ui-sm"
             >
-              <div className="hidden md:block">
-                <MemberTable members={members} onMemberActions={onMemberActions} />
-              </div>
+              {error ? (
+                <div className="px-6 py-12 text-center">
+                  <h2 className="text-xl font-bold text-ui-text">Could not load members</h2>
+                  <p role="alert" className="mx-auto mt-2 max-w-md text-sm text-ui-text-muted">
+                    {error}
+                  </p>
+                  <div className="mt-6 flex justify-center">
+                    <Button onClick={onRetry}>Try again</Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="hidden md:block">
+                    <MemberTable
+                      members={members}
+                      loading={loading}
+                      onMemberActions={onMemberActions}
+                    />
+                  </div>
 
-              <ul className="divide-y divide-ui-border md:hidden">
-                {members.map((member) => (
-                  <MemberListRow
-                    key={member.id}
-                    member={member}
-                    onMemberActions={onMemberActions}
+                  {loading ? (
+                    <p
+                      role="status"
+                      className="px-4 py-10 text-center text-sm text-ui-text-muted md:hidden"
+                    >
+                      Loading members…
+                    </p>
+                  ) : members.length === 0 ? (
+                    <p className="px-4 py-10 text-center text-sm text-ui-text-muted md:hidden">
+                      No members found.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-ui-border md:hidden">
+                      {members.map((member) => (
+                        <MemberListRow
+                          key={member.id}
+                          member={member}
+                          onMemberActions={onMemberActions}
+                        />
+                      ))}
+                    </ul>
+                  )}
+
+                  <MembersPagination
+                    summary={membersSummary}
+                    totalPages={totalPages}
+                    currentPage={currentPage}
+                    onPageChange={onPageChange}
                   />
-                ))}
-              </ul>
-
-              <MembersPagination
-                summary={membersSummary}
-                pageNumbers={pageNumbers}
-                currentPage={currentPage}
-                onPageChange={onPageChange}
-              />
+                </>
+              )}
             </section>
           </div>
         ) : (

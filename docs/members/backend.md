@@ -193,11 +193,13 @@ separate task).
 - **Read-only**: no create/update/delete, no invite flow, no role or
   department assignment, no archiving (there is no status column). Manager
   roster integrity triggers in migration 003 apply to future write work.
-- **No summary endpoint**: the frontend stat cards (total members, new this
-  month, invitations pending) will need counts — `total` from the list
-  covers the first one; the others need a later summary task. Invitations
-  pending additionally depends on the `club_invites` task.
-- **Join requests** have no table yet and are not represented at all.
+- **No summary endpoint**: the frontend shows only a **Total members** card,
+  fed by an unfiltered (visibility-scoped) `limit=1` list request whose
+  `total` is the scoped member count. "New this month" needs a later summary
+  task; invitations pending additionally depends on the `club_invites` task.
+- **Join requests** have no table yet and are not represented at all (the
+  frontend tab was removed; there is also no archived concept — no status
+  column exists).
 - Search uses an unescaped `ILIKE %term%` (same as departments): `%`/`_`
   in the term act as wildcards. Commas/parentheses are stripped because
   they would break the `or_` filter syntax.

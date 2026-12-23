@@ -1,6 +1,5 @@
 import type { Member } from "../types";
 import { MemberActionsButton } from "./MemberActionsButton";
-import { MemberStatusBadge } from "./MemberStatusBadge";
 
 export interface MemberListRowProps {
   member: Member;
@@ -18,7 +17,7 @@ function initials(fullName: string): string {
 
 /**
  * Mobile list row: the table's fields stacked into one line per member
- * (avatar, name/email, department • role • joined, status, actions).
+ * (avatar, name/email, department • role • joined, actions).
  */
 export function MemberListRow({ member, onMemberActions }: MemberListRowProps) {
   return (
@@ -32,15 +31,13 @@ export function MemberListRow({ member, onMemberActions }: MemberListRowProps) {
 
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-ui-text">{member.fullName}</p>
-        <p className="truncate text-xs text-ui-text-muted">{member.email}</p>
+        {member.email && (
+          <p className="truncate text-xs text-ui-text-muted">{member.email}</p>
+        )}
         <p className="mt-0.5 truncate text-xs text-ui-text-muted">
-          {[member.department, member.role, member.joinedAt].join(" · ")}
+          {[member.department ?? "No department", member.role, member.joinedAt].join(" · ")}
         </p>
       </div>
-
-      <span className="shrink-0">
-        <MemberStatusBadge status={member.status} />
-      </span>
 
       <MemberActionsButton member={member} onActions={onMemberActions} />
     </li>

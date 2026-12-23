@@ -1,28 +1,31 @@
 # Members screens (`features/members`)
 
-The `frontend/src/features/members` feature contains the **Members** directory
-screen (`/:club_id/members`): page header, membership stats, directory tabs,
-search/filter toolbar, a members table on desktop that becomes a list on
-mobile, pagination, and a footer note about administrator-only role changes.
+The `frontend/src/features/members` feature contains the **Members**
+directory screen (`/:club_id/members`): page header, a total-members stat,
+directory tabs, a search/filter toolbar, a members table on desktop that
+becomes a list on mobile, and pagination. It is wired to the read-only
+backend in `docs/members/backend.md`: the server slices pages
+(`limit`/`offset`), applies the search/department/role filters, and scopes
+a Department Leader to their own department.
 
-This is a **UI-only step**: the screen renders dummy data from `data.ts` and
-every control only updates its own visual state and logs to the console. There
-is no API client and no filtering, sorting, or pagination logic yet.
-
-The layout follows the desktop design mockup provided for this task. Smaller
-screens show the **same content** adapted responsively (see
-[Responsive behaviour](#responsive-behaviour)); there is no separate mobile
-content set.
+The layout follows the desktop design mockup provided for the original UI
+task, adapted to what the backend actually offers: there is no status
+column/filter (the database has no status), only the **Total members** stat
+card remains, and the **Join requests** / **Archived** tabs were removed
+(neither exists in the backend). The **Invitations** tab is still a
+placeholder panel — invitations are a separate later task.
 
 Both roles use the same screen: Admins and Department Leaders alike see the
-sidebar entry and can open the page.
+sidebar entry and can open the page. A leader's list is scoped by the
+server to their own department (the department filter is hidden for
+leaders).
 
 - [Quick start](#quick-start)
 - [At a glance](#at-a-glance)
 - [Folder map](#folder-map)
 - [How the screen is mounted](#how-the-screen-is-mounted)
 - [Architecture: Page → Controller → View](#architecture-page--controller--view)
-- [Dummy data](#dummy-data)
+- [API client](#api-client)
 - [Screen reference](#screen-reference)
   - [Members (`/:club_id/members`)](#members-club_idmembers)
 - [Responsive behaviour](#responsive-behaviour)
@@ -36,6 +39,8 @@ sidebar entry and can open the page.
 
 ## Quick start
 
+With the backend (and local Supabase) running:
+
 ```bash
 cd frontend
 npm run dev
@@ -48,15 +53,15 @@ Sign in as an **Admin** or as a **Department Leader**, then open the
 http://localhost:5173/<club_id>/members
 ```
 
-`<club_id>` is the signed-in account's club (the sidebar entry is filled from
-the account by the app shell; see `docs/app-shell.md`). The screen itself
-makes no API calls, so it renders as soon as the shell loads.
+`<club_id>` is the signed-in account's club (the sidebar entry is filled
+from the account by the app shell; see `docs/app-shell.md`). The club id
+used for API calls comes from `useAuth().user.club_id`, like departments.
 
 ## At a glance
 
-| Screen  | Route               | Page container          | View                    | Controller                            | Roles                    | Nav                              |
-| ------- | ------------------- | ----------------------- | ----------------------- | ------------------------------------- | ------------------------ | -------------------------------- |
-| Members | `/:club_id/members` | `pages/MembersPage.tsx` | `views/MembersView.tsx` | `controllers/useMembersController.ts` | Admin, Department Leader | `Members` (order 20, both roles) |
+| Screen  | Route              | Page container             | View                    | Controller                                   | Roles                       | Nav                                |
+| ------- | ------------------ | -------------------------- | ----------------------- | -------------------------------------------- | --------------------------- | ---------------------------------- |
+| Members | `/:club_id/members` | `pages/MembersPage.tsx`   | `views/MembersView.tsx` | `controllers/useMembersController.ts`        | Admin, Department Leader    | `Members` (order 20, both roles)   |
 
 No aliases: unlike departments, there is no short `/members` route.
 
@@ -65,24 +70,25 @@ No aliases: unlike departments, there is no short `/members` route.
 ```text
 frontend/src/features/members/
 ├── routes.tsx                              route + sidebar nav registration
-├── types.ts                                UI types (Member, tabs, stats)
-├── data.ts                                 dummy data shown by this UI-only step
+├── types.ts                                UI types (Member, tabs, stat)
+├── api.ts                                  HTTP calls, error class, row mapping
 ├── components/
 │   ├── MemberActionsButton.tsx             compact "…" button for one member row
 │   ├── MemberListRow.tsx                   mobile list row (avatar, name, meta line)
-│   ├── MemberStatCard.tsx                  one membership summary tile
-│   ├── MemberStatusBadge.tsx               local status pill (ui-badge classes)
+│   ├── MemberStatCard.tsx                  total-members summary tile
 │   ├── MemberTable.tsx                     desktop table (shared Table)
 │   └── MembersPagination.tsx               pagination strip at the card bottom
 ├── controllers/
-│   └── useMembersController.ts             control state + console.log handlers
+│   └── useMembersController.ts             API-backed list/filter/page state
 ├── pages/
 │   └── MembersPage.tsx                     connects controller to view
 └── views/
-    └── MembersView.tsx                     presentational screen (header, stats, tabs, toolbar, card)
+    └── MembersView.tsx                     presentational screen (header, stat, tabs, toolbar, card)
 ```
 
-There is no `index.ts` barrel and no `api.ts`; imports are direct and explicit.
+There is no `index.ts` barrel; imports are direct and explicit. There is no
+`data.ts` anymore — the dummy data was replaced by `api.ts` when the screen
+was linked to the backend.
 
 ## How the screen is mounted
 
@@ -105,11 +111,12 @@ The app shell auto-discovers feature routes via `import.meta.glob` in
 Notes:
 
 - The `id` and `path` match the shell placeholder (`members`,
-  `/:club_id/members` in `app/placeholders/placeholderRoutes.ts`), so the real
-  route replaces the placeholder automatically.
+  `/:club_id/members` in `app/placeholders/placeholderRoutes.ts`), so the
+  real route replaces the placeholder automatically.
 - `roles` and `nav.roles` both list **both** roles: Admins and Department
   Leaders see the sidebar entry and can render the page. There is no
-  role-dependent redirect or read-only variant (unlike departments).
+  role-dependent redirect or read-only variant (unlike departments); the
+  leader scoping happens on the server.
 - `buildNav` fills `:club_id` from the signed-in account.
 - The route uses the default `"app"` layout (sidebar + top bar).
 
@@ -118,10 +125,10 @@ Notes:
 ```text
 MembersPage.tsx
       │
-      ├── useMembersController()   control state, dummy data, console.log handlers
-      └── <MembersView ... />      presentational screen (header/stats/tabs/toolbar/card)
+      ├── useMembersController()   API calls, debounced search, filter/page state
+      └── <MembersView ... />      presentational screen (header/stat/tabs/toolbar/card)
                                         │
-                                        ├── <MemberStatCard ... />    ×3
+                                        ├── <MemberStatCard ... />    total members
                                         ├── <MemberTable ... />       desktop (shared Table)
                                         ├── <MemberListRow ... />     mobile rows
                                         └── <MembersPagination ... /> card footer
@@ -136,57 +143,68 @@ handler to the view as explicit props. It contains no logic of its own.
 
 `useMembersController.ts` owns:
 
-- the dummy content, imported from `data.ts`: `members`, `stats`, `tabs`, the
-  three filter-option lists, and `pageNumbers`;
-- the control state: `query`, `departmentFilter` (default `"all"`),
-  `roleFilter` (default `"all"`), `statusFilter` (default `"active"`),
-  `activeTabId` (default `"all"`) and `currentPage` (default `1`);
-- `membersSummary`, the pagination line
-  (`Showing 1–7 of 128 members`, built from the dummy row count and
-  `totalMembersCount`), so the view only renders the string;
-- handlers that update the state above and `console.log` their intent with a
-  `[members]` prefix:
-  - `handleQueryChange`, `handleDepartmentFilterChange`,
-    `handleRoleFilterChange`, `handleStatusFilterChange` — set the value and log it;
-  - `handleTabChange` — sets the active tab and logs its id;
-  - `handlePageChange` — sets the current page and logs it;
-  - `handleExportDirectory`, `handleInviteMembers`, `handleManageRolePermissions`
-    — log only;
-  - `handleMemberActions(member)` — logs the member's name and id.
-
-There is deliberately no filtering, sorting, searching, or page slicing: the
-same seven dummy rows render for every tab/filter/page combination.
+- `members`, `total` (matching the active filters), `loading`, `error`, and
+  `reloadKey` for retries;
+- `totalMembers`: the unfiltered (visibility-scoped) total, fetched
+  separately as a `limit=1` list request, for the stat card and the
+  “All members” tab count. It does not react to search/filter changes;
+- `departments` (for the department filter options), fetched from the
+  departments API **for Admins only** — that endpoint is admin-only, and
+  leaders never see the filter because the server scopes them anyway;
+- control state: `query` (with a 250 ms `debouncedQuery`), `departmentFilter`
+  (default `"all"`), `roleFilter` (default `"all"`), `activeTabId`
+  (`"all"` | `"invitations"`), and `currentPage` (default `1`). Changing
+  search or either filter resets the page to 1;
+- the fetch effect: on mount, debounced search, filter, page, or retry, it
+  calls `listMembers` with `limit=7` and `offset=(page-1)*7`, cancelling
+  stale responses. Failures set `error` (shown with **Try again**);
+- derived presentation values: `totalPages`, `membersSummary`
+  (“Showing 1–7 of 128 members”, or “No members to show” when the filtered
+  total is 0), the single stat card, the two tabs, and the filter options;
+- handlers still backed only by `console.log("[members] …")`, because their
+  backend tasks do not exist yet: `handleExportDirectory`,
+  `handleInviteMembers`, `handleManageRolePermissions`, and
+  `handleMemberActions(member)`.
 
 ### View
 
-`MembersView.tsx` and the components are presentational: they render the
-props they receive and call handler props. No component imports `data.ts`.
+`MembersView.tsx` and its components are presentational: they render the
+props they receive and call handler props. No component imports `api.ts`.
 The only derivations in the view layer are display ones: picking the active
-tab object for its label, the initials avatar in `MemberListRow`, and the
-`department · role · joinedAt` meta line.
+tab object for its label, the initials avatar in `MemberListRow`, the
+“No department” fallback, and the pagination page windowing.
 
-## Dummy data
+## API client
 
-There is no API client. `data.ts` holds the placeholder content from the
-desktop mockup; the controller imports it and hands it to the view as props.
-When the members API exists, this file is what gets replaced by an `api.ts`
-in the departments style — the controller/view contracts should not need to
-change shape, only the source of the values.
+`api.ts` is the only members file that calls `fetch` (same pattern as
+`features/departments/api.ts`):
 
-| Export              | Contents                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| `totalMembersCount` | `128` — used by the first stat card, the “All members” tab count, and the pagination summary |
-| `dummyMembers`      | The 7 mockup rows (Maya Chen … Olivia Brooks), all `status: "active"`                        |
-| `memberStats`       | The 3 summary cards (total / new this month / invitations pending)                           |
-| `memberTabs`        | All members 128 · Invitations 7 · Join requests 4 · Archived (no count)                      |
-| `departmentOptions` | “All departments” + Executive, Engineering, Finance, Design, Events, Partnerships            |
-| `roleOptions`       | “All roles” + President / Admin, Department Leader, Treasurer, Member                        |
-| `statusOptions`     | “Active members” (default), “All statuses”                                                   |
-| `pageNumbers`       | `[1, 2]` — the dummy pagination pages                                                        |
+- Base URL: `import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"`.
+- Token: `loadStoredAuth()?.session.access_token` from `app/session.ts`,
+  sent as `Authorization: Bearer <token>`. Without a token it throws
+  `MemberApiError(401, "Your session has expired. Please sign in again.")`.
+- Errors: FastAPI `{ detail: "text" }` or `{ detail: [{ msg }] }` becomes a
+  `MemberApiError` with `status` and `message`; network failures become
+  `MemberApiError(0, "Cannot reach the server. Check your connection.")`.
+- Row mapping: `toMember(row)` maps `full_name → fullName`,
+  `email → email`, `department_name → department`,
+  `joined_at` (ISO date) → a preformatted `"Aug 24, 2025"` string (UTC, so
+  no timezone drift), and derives the display `role` label from `position`
+  (`president → "President / Admin"`, `vice_president`, `general_secretary`,
+  `department_leader`, `co_manager`), falling back to the effective role
+  label (`Admin` / `Department Leader` / `Member`) only when there is no
+  position.
 
-`joinedAt` values are preformatted display strings (for example
-`"Aug 24, 2025"`) for this UI-only step; a future API mapping should convert
-the backend date to this shape (or change the type) in one place.
+| Function                                          | Request                                                              |
+| ------------------------------------------------- | -------------------------------------------------------------------- |
+| `listMembers(clubId, params)`                     | `GET /clubs/{club_id}/members?search&department_id&role&limit&offset` |
+| `getMember(clubId, memberId)`                     | `GET /clubs/{club_id}/members/{member_id}`                           |
+
+`listMembers` only sends parameters that are set (trimmed non-empty search,
+a non-`"all"` department id / role, explicit limit/offset) and returns a
+`MemberPage` (`{ items, total, limit, offset }`) in UI shape. `getMember`
+is exported for the future member-profile screen; the current screen does
+not call it.
 
 ## Screen reference
 
@@ -197,97 +215,114 @@ the backend date to this shape (or change the type) in one place.
 - Header: “People make the club.” title, the subtitle “Manage membership,
   assign roles, and help every maker find their team.”, and two buttons on
   the right — **Export directory** (secondary, download icon) and
-  **Invite members** (primary, plus icon).
-- Three stat cards (`MemberStatCard`): **Total members** 128 (“Across
-  6 departments”), **New this month** 12 (“↑ 4 more than September”, shown in
-  the success tone), **Invitations pending** 7 (“Last invitation sent
-  2 hours ago”).
-- Tabs (`role="tablist"`): **All members** 128 · **Invitations** 7 ·
-  **Join requests** 4 · **Archived**. The active tab is underlined in the
-  primary colour.
+  **Invite members** (primary, plus icon). Both only log for now.
+- One stat card (`MemberStatCard`): **Total members** with the scoped
+  unfiltered total (“Across N departments” for Admins once the departments
+  list loads, “Your department” for Leaders, “—” while the total is
+  unavailable).
+- Tabs (`role="tablist"`): **All members** (count = scoped total) and
+  **Invitations** (no count). The active tab is underlined in the primary
+  colour.
 - On the **All members** tab:
   - Toolbar: a search input (placeholder “Search name or university email”,
-    with a magnifier icon inside the field) and three filter selects —
-    **All departments**, **All roles**, **Active members**.
-  - Directory card: on desktop, the shared `Table` with columns **Member**
-    (name over email), **Department**, **Role**, **Joined**, **Status**
-    (Active pill) and a `…` actions column; below `md`, a list of
-    `MemberListRow`s instead (initials avatar, name over email, a
-    `department · role · joined` meta line, status pill, `…`).
+    with a magnifier icon inside the field), a **department** select
+    (Admins only; options are the real departments plus “All departments”),
+    and a **role** select (“All roles”, “Admin”, “Department Leader”,
+    “Member” — the backend's effective-role values).
+  - Directory card: while loading, the shared `Table` shows its loading
+    message on desktop and a “Loading members…” line on mobile; on error it
+    shows “Could not load members” with the error and a **Try again**
+    button; with no matches it shows “No members found.”
+  - Otherwise: on desktop, the shared `Table` with columns **Member**
+    (name over email, email omitted when null), **Department**
+    (“No department” fallback), **Role** (display label), **Joined**, and a
+    `…` actions column; below `md`, a list of `MemberListRow`s instead
+    (initials avatar, name over email, a `department · role · joined` meta
+    line, `…`). There is no status column — the backend has no status.
   - Pagination strip at the card bottom: “Showing 1–7 of 128 members” and
-    **Previous** / 1 / 2 / **Next**; Previous is disabled on page 1 and Next
-    on the last page.
-- On any other tab: a placeholder panel in the same card area — the tab name
-  as heading and “This section will be built in a later step.” No rows are
-  invented for those tabs.
+    **Previous** / page numbers / **Next**, with page windowing (first and
+    last pages plus neighbours, `…` for gaps) when there are many pages.
+    Previous is disabled on page 1 and Next on the last page.
+- On the **Invitations** tab: a placeholder panel in the same card area —
+  the tab name as heading and “This section will be built in a later
+  step.”
 - Footer: the note “Only administrators can change club-wide roles and
-  membership.” and a **Manage role permissions** button.
+  membership.” and a **Manage role permissions** button (log-only for now).
 
-**Interactions (all `console.log` only, prefix `[members]`):**
+**Interactions:**
 
-- Typing in search, changing any filter, switching tabs, or changing page
-  updates the corresponding control state and logs the new value; the rows
-  do not change.
+- Typing in search debounces 250 ms, then the controller requests
+  `GET /clubs/{club_id}/members?search=<term>&…` and resets to page 1.
+- Changing the department or role filter requests the list with that
+  `department_id` / `role` and resets to page 1. For a leader there is no
+  department select; the server scopes the results to their department.
+- **Previous** / page numbers / **Next** request the matching
+  `limit`/`offset` slice from the server.
+- **Try again** re-runs the current list request (and the total request).
 - **Export directory**, **Invite members**, **Manage role permissions**, and
-  each row's `…` button log their intent (the row button logs the member's
-  name and id). No menus, dialogs, downloads, or navigation happen yet.
+  each row's `…` button only `console.log` (`[members] …` prefix) — their
+  backend tasks (export, invites, permissions, member actions/profile) do
+  not exist yet.
 
 ## Responsive behaviour
 
 One screen, one content set; layout adapts by breakpoint:
 
-| Element    | Below `sm`                                                                    | `sm` (640px) and up                | `md` (768px) and up                     | `lg` (1024px) and up                                     |
-| ---------- | ----------------------------------------------------------------------------- | ---------------------------------- | --------------------------------------- | -------------------------------------------------------- |
-| Header     | Title, then buttons stacked full-width                                        | Buttons side by side (`sm:w-auto`) | —                                       | —                                                        |
-| Stats      | 1 column                                                                      | 3 columns                          | —                                       | —                                                        |
-| Tabs       | Horizontally scrollable (`overflow-x-auto`)                                   | —                                  | —                                       | —                                                        |
-| Toolbar    | Search full width; filters two per row (`w-[calc(50%-0.25rem)]`), third wraps | Filters fixed `w-44`               | —                                       | Search (max-width) and filters on one row, space-between |
-| Directory  | List rows (`MemberListRow`)                                                   | —                                  | Table (`MemberTable`) replaces the list | —                                                        |
-| Pagination | Summary and controls wrap                                                     | —                                  | —                                       | —                                                        |
-| Footer     | Note, then full-width button                                                  | One row, button `sm:w-auto`        | —                                       | —                                                        |
+| Element          | Below `sm`                          | `sm` (640px) and up              | `md` (768px) and up                    | `lg` (1024px) and up                          |
+| ---------------- | ----------------------------------- | -------------------------------- | -------------------------------------- | --------------------------------------------- |
+| Header           | Title, then buttons stacked full-width | Buttons side by side (`sm:w-auto`) | —                                      | —                                             |
+| Stats            | 1 card, full width                  | 1 card, max-width                | —                                      | —                                             |
+| Tabs             | Horizontally scrollable (`overflow-x-auto`) | —                              | —                                      | —                                             |
+| Toolbar          | Search full width; filters two per row (`w-[calc(50%-0.25rem)]`), or the single role filter full width for leaders | Filters fixed `w-44`             | —                                      | Search (max-width) and filters on one row, space-between |
+| Directory        | List rows (`MemberListRow`)         | —                                | Table (`MemberTable`) replaces the list | —                                             |
+| Pagination       | Summary and controls wrap           | —                                | —                                      | —                                             |
+| Footer           | Note, then full-width button        | One row, button `sm:w-auto`      | —                                      | —                                             |
 
 Both the table and the list are always in the DOM; CSS `hidden`/`md:hidden`
 shows exactly one of them (the hidden one is also hidden from assistive
-technology). The directory card is a bordered `section` containing the table,
-the list, and the pagination strip; the shared `Table`'s own border coincides
-with the card border, so the pagination divider reads as the card's footer.
+technology). The directory card is a bordered `section` containing the
+table, the list, and the pagination strip; the shared `Table`'s own border
+coincides with the card border, so the pagination divider reads as the
+card's footer.
 
 ## Navigation
 
 ```text
 sidebar "Members" (Admin) ───────▶ /<club_id>/members
-sidebar "Members" (Leader) ──────▶ /<club_id>/members   (same screen, no redirect)
+sidebar "Members" (Leader) ──────▶ /<club_id>/members   (same screen; server scopes the data)
 ```
 
 - One sidebar entry, **Members** at order 20, for both roles.
 - Nothing on the screen navigates yet: row actions, **Invite members**,
   **Export directory**, and **Manage role permissions** are log-only, and
-  there is no member-profile route.
+  there is no member-profile route (the backend `GET /{member_id}` and the
+  client's `getMember` are ready for one).
 
 ## Controller contracts
 
 ```ts
 interface MembersController {
-  members: readonly Member[];
-  stats: readonly MemberStat[];
-  tabs: readonly MemberTab[];
+  members: Member[];
+  stats: MemberStat[];
+  tabs: MemberTab[];
   activeTabId: MemberTabId;
   query: string;
   departmentFilter: string;
   roleFilter: string;
-  statusFilter: string;
-  departmentOptions: readonly SelectOption[];
-  roleOptions: readonly SelectOption[];
-  statusOptions: readonly SelectOption[];
+  departmentOptions: SelectOption[];
+  roleOptions: SelectOption[];
+  showDepartmentFilter: boolean;
   membersSummary: string;
-  pageNumbers: readonly number[];
+  totalPages: number;
   currentPage: number;
+  loading: boolean;
+  error: string;
   handleQueryChange: (value: string) => void;
   handleDepartmentFilterChange: (value: string) => void;
   handleRoleFilterChange: (value: string) => void;
-  handleStatusFilterChange: (value: string) => void;
   handleTabChange: (tabId: MemberTabId) => void;
   handlePageChange: (page: number) => void;
+  handleRetry: () => void;
   handleExportDirectory: () => void;
   handleInviteMembers: () => void;
   handleManageRolePermissions: () => void;
@@ -300,23 +335,24 @@ interface MembersController {
 
 ## Data types
 
-`types.ts` defines the UI shapes; filter options reuse the shared
-`SelectOption` type (`{ value, label, disabled? }`):
+`types.ts` defines the display-ready UI shapes; `api.ts` defines the backend
+row (`MemberRow`), the list envelope (`MemberListRow` → `MemberPage`), and
+the request params (`MemberListParams`):
 
 ```ts
-type MemberStatus = "active";
+// types.ts
+type MemberRole = "admin" | "department_leader" | "member";
 
 interface Member {
   id: string;
   fullName: string;
-  email: string;
-  department: string;
-  role: string;
-  joinedAt: string; // preformatted display string for now
-  status: MemberStatus;
+  email: string | null;
+  department: string | null; // department name
+  role: string;              // display label derived in api.ts
+  joinedAt: string;          // preformatted, e.g. "Aug 24, 2025"
 }
 
-type MemberTabId = "all" | "invitations" | "join-requests" | "archived";
+type MemberTabId = "all" | "invitations";
 
 interface MemberTab {
   id: MemberTabId;
@@ -324,15 +360,26 @@ interface MemberTab {
   count?: number;
 }
 
-type MemberStatIcon = "members" | "newThisMonth" | "invitations";
-
 interface MemberStat {
   id: string;
   label: string;
-  value: number;
+  value: number | string;
   detail: string;
-  detailTone?: "success";
-  icon: MemberStatIcon;
+  icon: "members";
+}
+
+// api.ts
+interface MemberRow {
+  id: string;
+  club_id: string;
+  department_id: string | null;
+  department_name: string | null;
+  account_id: string | null;
+  full_name: string;
+  email: string | null;
+  role: MemberRole;
+  position: string | null;
+  joined_at: string; // ISO date
 }
 ```
 
@@ -343,16 +390,14 @@ interface MemberStat {
   `frontend/src/shared/ui/styles/tokens.css` (`bg-ui-*`, `text-ui-*`,
   `border-ui-*`, `rounded-ui-*`, `shadow-ui-*`, `bg-ui-tone-*-bg`,
   `text-ui-tone-*-fg`). No raw colour values anywhere in the feature.
-- Shared UI components used as-is: `Button` (header/footer actions), `Input`
-  (search) and `Select` (filters) with visually hidden (`sr-only`) labels,
-  and `Table` (desktop directory, visibly hidden caption “Club members”).
-- `MemberStatusBadge` is local because the shared `StatusBadge` only knows
-  event/task statuses; it reuses the shared `ui-badge` classes and tone
-  tokens instead of changing `shared/ui`.
+- Shared UI components used as-is: `Button` (header/footer actions, retry),
+  `Input` (search) and `Select` (filters) with visually hidden (`sr-only`)
+  labels, and `Table` (desktop directory, visibly hidden caption
+  “Club members”, built-in loading message).
 - The `…` row button and the pagination buttons are plain `<button>`s with
   Tailwind token classes so their compact padding/hover colours are exact;
   everything larger uses the shared `Button`.
-- Icons (download, plus, search, stat icons, ellipsis) are small inline SVGs
+- Icons (download, plus, search, members, ellipsis) are small inline SVGs
   with `aria-hidden="true"` — the project has no icon dependency, following
   the departments precedent. The search icon overlays the shared `Input`
   via a relatively positioned wrapper and `paddingInlineStart` on the input.
@@ -369,9 +414,10 @@ interface MemberStat {
 - The table has a (visually hidden) caption; its actions column header is
   `sr-only` “Actions”, and each row's `…` button is labelled
   `Actions for <full name>`.
-- The pagination summary is `aria-live="polite"`, the current page has
-  `aria-current="page"`, and Previous/Next are real `disabled` buttons at
-  the ends.
+- Loading uses `role="status"`; the error panel uses `role="alert"`; the
+  pagination summary is `aria-live="polite"`, the current page has
+  `aria-current="page"`, ellipsis gaps are `aria-hidden`, and Previous/Next
+  are real `disabled` buttons at the ends.
 - Decorative icons and the initials avatar are `aria-hidden="true"`;
   truncation of long names/emails on mobile keeps the full text in the DOM.
 - Focus outlines come from the global `:focus-visible` rule and the shared
@@ -379,24 +425,26 @@ interface MemberStat {
 
 ## Current limitations
 
-- **No backend wiring**: no `api.ts`, no fetch, no auth/token handling. All
-  content is the dummy data in `data.ts`; search, filters, tabs, and
-  pagination change control state (and log) but never change the rows shown.
-- **Non–All-members tabs are placeholders**: Invitations, Join requests, and
-  Archived show “This section will be built in a later step.” and have no
-  content of their own yet.
-- **No actions behind the buttons**: Export directory, Invite members,
-  Manage role permissions, and the row `…` buttons only `console.log`. There
-  is no action menu, invite form, permissions screen, or member profile.
-- **No role differentiation**: both roles see the identical screen, including
-  Invite/Export/Manage role permissions. Hiding or guarding those controls
-  per role is future work (and must also be enforced by the backend).
-- Only the `active` member status exists; `MemberStatus` will grow when the
-  API returns other states. The dummy `joinedAt` strings are copied from the
-  mockup verbatim.
+- **Invitations tab is a placeholder**: invitations (backend + UI) are a
+  separate later task. Join requests and Archived do not exist anywhere and
+  their tabs were removed.
+- **Log-only actions**: Export directory, Invite members, Manage role
+  permissions, and the row `…` buttons only `console.log`. There is no
+  action menu, invite form, permissions screen, or member profile yet — the
+  backend `GET /{member_id}` and client's `getMember` are ready for one.
+- **No summary endpoint**: only the Total members card is real (scoped
+  unfiltered total via a `limit=1` list request). “New this month” and
+  “Invitations pending” cards were removed until a summary/invites task
+  provides them.
+- **No status concept**: members have no status pill or filter, because the
+  database has none; every roster row is a current member.
+- **Department options are Admin-only**: the filter is hidden for leaders
+  (the admin-only departments endpoint would `403`), and if that fetch
+  fails for an Admin the filter silently falls back to “All departments”
+  while the members error panel reports a real backend outage.
 - Tabs are all tabbable (no roving tabindex), and both the table and the
-  mobile list render in the DOM (one is CSS-hidden) — fine for dummy data,
-  worth revisiting when real pagination exists.
+  mobile list render in the DOM (one is CSS-hidden) — worth revisiting if
+  pages grow large.
 - There is no frontend test suite for this feature; verification is the
   build plus the manual checks below.
 
@@ -409,23 +457,29 @@ cd frontend
 npm run build
 ```
 
-Manual checks (DevTools console open):
+Manual checks (backend + local Supabase running, DevTools open):
 
-1. Sign in as an Admin, open the sidebar **Members** entry (or
-   `/<club_id>/members`); confirm the header, 3 stat cards, tabs, toolbar,
-   7-row table with Active pills, pagination strip, and footer note render.
-2. Sign in as a Department Leader and confirm the same sidebar entry and
-   screen (no redirect).
-3. Type in the search box and change each filter; confirm the controls keep
-   their values and `[members]` logs appear, while the rows stay unchanged.
-4. Click **Export directory**, **Invite members**, **Manage role
-   permissions**, and a row's `…`; confirm the matching `[members]` logs.
-5. Switch to **Invitations** / **Join requests** / **Archived**; confirm the
-   placeholder panel, then back to **All members**.
-6. Click page 2 / **Next** / **Previous**; confirm the highlighted page moves
-   and the buttons disable at the ends.
-7. Resize below `md` (or device toolbar ~390px): stats stack, header buttons
-   go full width, filters wrap two per row, and the directory becomes list
+1. Sign in as an Admin and open `/<club_id>/members`; confirm the real
+   members load (Network tab shows `GET /clubs/{id}/members?limit=7&offset=0`
+   plus the `limit=1` total request), the table has Member/Department/Role/
+   Joined/actions columns, and the Total card matches the scoped count.
+2. Type in the search box; confirm a debounced request with `search=…`,
+   page 1 results, and an updated summary line.
+3. Change the department and role filters; confirm `department_id` / `role`
+   query params and reset to page 1.
+4. Click page 2 / **Next** / **Previous**; confirm `offset` changes by 7,
+   the server returns the next slice, and the buttons disable at the ends.
+5. Stop the backend and reload; confirm the “Could not load members” panel
+   with **Try again**, then restart it and retry successfully.
+6. Sign in as a Department Leader; confirm the same screen with **no**
+   department filter and only their own department's members (also in the
+   Total card and tab count).
+7. Switch to the **Invitations** tab (placeholder panel) and back; confirm
+   there are no Join requests/Archived tabs and no status filter/pill.
+8. Click **Export directory**, **Invite members**, **Manage role
+   permissions**, and a row's `…`; confirm the `[members]` console logs.
+9. Resize below `md` (or device toolbar ~390px): the stat card stacks, the
+   role filter is full width for leaders, and the directory becomes list
    rows with initials avatars instead of the table.
-8. Toggle the dark theme and confirm all colours follow the tokens
-   (no hardcoded hex anywhere in `features/members/`).
+10. Toggle the dark theme and confirm all colours follow the tokens
+    (no hardcoded hex anywhere in `features/members/`).

@@ -2,10 +2,10 @@ import { Table } from "../../../shared/ui";
 import type { TableColumn } from "../../../shared/ui";
 import type { Member } from "../types";
 import { MemberActionsButton } from "./MemberActionsButton";
-import { MemberStatusBadge } from "./MemberStatusBadge";
 
 export interface MemberTableProps {
   members: readonly Member[];
+  loading?: boolean;
   onMemberActions: (member: Member) => void;
 }
 
@@ -16,7 +16,7 @@ function Header({ children }: { children: string }) {
 }
 
 /** Desktop members table built on the shared Table component. */
-export function MemberTable({ members, onMemberActions }: MemberTableProps) {
+export function MemberTable({ members, loading = false, onMemberActions }: MemberTableProps) {
   const columns: readonly TableColumn<Member>[] = [
     {
       key: "member",
@@ -24,14 +24,18 @@ export function MemberTable({ members, onMemberActions }: MemberTableProps) {
       cell: (member) => (
         <span>
           <span className="block font-medium text-ui-text">{member.fullName}</span>
-          <span className="block text-xs text-ui-text-muted">{member.email}</span>
+          {member.email && (
+            <span className="block text-xs text-ui-text-muted">{member.email}</span>
+          )}
         </span>
       ),
     },
     {
       key: "department",
       header: <Header>Department</Header>,
-      cell: (member) => <span className="text-ui-text-muted">{member.department}</span>,
+      cell: (member) => (
+        <span className="text-ui-text-muted">{member.department ?? "No department"}</span>
+      ),
     },
     {
       key: "role",
@@ -42,11 +46,6 @@ export function MemberTable({ members, onMemberActions }: MemberTableProps) {
       key: "joined",
       header: <Header>Joined</Header>,
       cell: (member) => <span className="text-ui-text-muted">{member.joinedAt}</span>,
-    },
-    {
-      key: "status",
-      header: <Header>Status</Header>,
-      cell: (member) => <MemberStatusBadge status={member.status} />,
     },
     {
       key: "actions",
@@ -63,7 +62,9 @@ export function MemberTable({ members, onMemberActions }: MemberTableProps) {
       getRowKey={(member) => member.id}
       caption="Club members"
       hideCaption
-      emptyMessage="No members to display."
+      emptyMessage="No members found."
+      loading={loading}
+      loadingMessage="Loading members…"
     />
   );
 }
