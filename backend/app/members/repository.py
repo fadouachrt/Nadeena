@@ -101,12 +101,10 @@ class MemberRepository:
             filters, ignoring ``limit``/``offset``.
 
         """
-        only_members = role == "member"
-        account_ids: list[str] | None = None
-        if role in ("admin", "department_leader"):
-            account_ids = self._account_ids_for_role(club_id, role, "Could not list members")
-            if not account_ids:
-                return [], 0
+        resolved = self._role_account_filter(club_id, role, "Could not list members")
+        if resolved is None:
+            return [], 0
+        only_members, account_ids = resolved
 
         filters = self._filters(
             club_id,
@@ -131,6 +129,97 @@ class MemberRepository:
         except Exception as exc:
             raise MemberServiceError(500, "Could not list members") from exc
         return self._to_records(data, "Could not list members"), total
+
+    def list_all_members(
+        self,
+        club_id: str,
+        *,
+        department_id: str | None = None,
+        search: str | None = None,
+        role: str | None = None,
+    ) -> list[MemberRecord]:
+        """List every member matching the filters, ordered by name.
+
+        Rows are fetched in chunks so large directories do not hit the
+        database row cap; chunking only affects fetching, not the result.
+
+        Args:
+            club_id: Id of the club from the request URL.
+            department_id: Restrict to this department, or None for the whole club.
+            search: Optional term matched against ``full_name`` and ``email``.
+            role: Optional effective role filter, as in ``list_members``.
+
+        Raises:
+            MemberServiceError: 500 when a query or row mapping fails.
+
+        Returns:
+            All matching validated member records, ordered by ``full_name``.
+
+        """
+        message = "Could not export members"
+        resolved = self._role_account_filter(club_id, role, message)
+        if resolved is None:
+            return []
+        only_members, account_ids = resolved
+
+        filters = self._filters(
+            club_id,
+            department_id=department_id,
+            search=search,
+            only_members=only_members,
+            account_ids=account_ids,
+        )
+
+        records: list[MemberRecord] = []
+        offset = 0
+        chunk_size = 500
+        while True:
+            try:
+                data: object = (
+                    self._apply(
+                        self.db.table(TABLE).select(COLUMNS),
+                        filters,
+                    )
+                    .order("full_name")
+                    .range(offset, offset + chunk_size - 1)
+                    .execute()
+                    .data
+                )
+            except Exception as exc:
+                raise MemberServiceError(500, message) from exc
+            page = self._to_records(data, message)
+            records.extend(page)
+            if len(page) < chunk_size:
+                return records
+            offset += chunk_size
+
+    def _role_account_filter(
+        self, club_id: str, role: str | None, message: str
+    ) -> tuple[bool, list[str] | None] | None:
+        """Resolve an effective-role filter to roster account constraints.
+
+        Args:
+            club_id: Id of the club from the request URL.
+            role: Effective role filter, or None for no role filter.
+            message: Error detail to use when account lookup fails.
+
+        Raises:
+            MemberServiceError: 500 when the account lookup fails.
+
+        Returns:
+            ``(only_members, account_ids)``: keep only account-less members,
+            or only the given accounts, or neither for no role filter.
+            None when a manager role has no accounts (empty result).
+
+        """
+        if role == "member":
+            return True, None
+        if role in ("admin", "department_leader"):
+            account_ids = self._account_ids_for_role(club_id, role, message)
+            if not account_ids:
+                return None
+            return False, account_ids
+        return False, None
 
     def get_member(
         self,

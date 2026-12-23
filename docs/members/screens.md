@@ -74,6 +74,7 @@ frontend/src/features/members/
 ├── types.ts                                UI types (Member, tabs)
 ├── api.ts                                  HTTP calls, error class, row mapping
 ├── components/
+│   ├── ExportMenu.tsx                      "Export directory" CSV/PDF dropdown
 │   ├── MemberActionsMenu.tsx               "…" dropdown (Delete user) for one row
 │   ├── MemberListRow.tsx                   mobile list row (avatar, name, meta line)
 │   ├── MemberTable.tsx                     desktop table (shared Table)
@@ -172,9 +173,12 @@ departments page pattern). It contains no logic of its own.
   `handleCloseDelete` dismisses it;
 - `canManageMembers` / `canManageRolePermissions` (both = `isAdmin`): the
   view hides row menus and disables the footer button for non-admins;
+- export state: `isExporting`. `handleExport(format)` snapshots the current
+  (debounced) search + filters, downloads the backend export file, and
+  toasts success/failure;
 - handlers still backed only by `console.log("[members] …")`, because their
-  backend tasks do not exist yet: `handleExportDirectory`,
-  `handleInviteMembers`, and `handleManageRolePermissions`.
+  backend tasks do not exist yet: `handleInviteMembers` and
+  `handleManageRolePermissions`.
 
 ### View
 
@@ -210,12 +214,16 @@ tab object for its label, the initials avatar in `MemberListRow`, the
 | `listMembers(clubId, params)`                     | `GET /clubs/{club_id}/members?search&department_id&role&limit&offset` |
 | `getMember(clubId, memberId)`                     | `GET /clubs/{club_id}/members/{member_id}`                           |
 | `deleteMember(clubId, memberId)`                  | `DELETE /clubs/{club_id}/members/{member_id}` (Admin only, `204`)    |
+| `exportMembers(clubId, params + format)`          | `GET /clubs/{club_id}/members/export?search&department_id&role&format` (file download) |
 
 `listMembers` only sends parameters that are set (trimmed non-empty search,
 a non-`"all"` department id / role, explicit limit/offset) and returns a
 `MemberPage` (`{ items, total, limit, offset }`) in UI shape. `getMember`
 is exported for the future member-profile screen; the current screen does
 not call it. `deleteMember` is used by the row menu's delete flow.
+`exportMembers` fetches the file as a Blob and returns it with the
+server-suggested filename (from `Content-Disposition`), falling back to
+`members-<date>.<format>`.
 
 ## Screen reference
 
@@ -224,9 +232,12 @@ not call it. `deleteMember` is used by the row menu's delete flow.
 **What it shows:**
 
 - Header: “People make the club.” title, the subtitle “Manage membership,
-  assign roles, and help every maker find their team.”, and two buttons on
-  the right — **Export directory** (secondary, download icon) and
-  **Invite members** (primary, plus icon). Both only log for now.
+  assign roles, and help every maker find their team.”, and two controls on
+  the right — an **Export directory** dropdown (secondary, download icon;
+  **Download CSV** / **Download PDF**, spinner while exporting) and
+  **Invite members** (primary, plus icon; log-only for now). Export uses
+  the active search/filters and the caller's visibility scope, so a leader
+  exports only their department.
 - Tabs (`role="tablist"`): **All members** (count = scoped total) and
   **Invitations** (no count). The active tab is underlined in the primary
   colour.
@@ -280,10 +291,12 @@ not call it. `deleteMember` is used by the row menu's delete flow.
   click, scroll, or resize, and focuses its item; **Delete user** opens the
   confirmation dialog. Confirming deletes via the API, toasts the result,
   and refreshes the list.
-- **Export directory**, **Invite members**, and **Manage role permissions**
-  only `console.log` (`[members] …` prefix) — their backend tasks (export,
-  invites, permissions) do not exist yet. For non-admins the permissions
-  button is disabled, so its handler cannot fire.
+- **Export directory** opens a menu (CSV/PDF); choosing one downloads the
+  export for the current filters/scope, with a spinner on the button and a
+  success/error toast. **Invite members** and **Manage role permissions**
+  only `console.log` (`[members] …` prefix) — their backend tasks do not
+  exist yet. For non-admins the permissions button is disabled, so its
+  handler cannot fire.
 
 ## Responsive behaviour
 
@@ -313,8 +326,8 @@ sidebar "Members" (Leader) ──────▶ /<club_id>/members   (same scre
 ```
 
 - One sidebar entry, **Members** at order 20, for both roles.
-- Nothing on the screen navigates yet: **Invite members**, **Export
-  directory**, and **Manage role permissions** are log-only, and there is
+- Nothing on the screen navigates yet: **Invite members** and **Manage role
+  permissions** are log-only, and there is
   no member-profile route (the backend `GET /{member_id}` and the client's
   `getMember` are ready for one). Row actions stay on this page: the
   `…` menu's **Delete user** opens the confirmation dialog.
@@ -344,6 +357,7 @@ interface MembersController {
   error: string;
   deletingMember: Member | null;
   isDeleting: boolean;
+  isExporting: boolean;
   handleQueryChange: (value: string) => void;
   handleDepartmentFilterChange: (value: string) => void;
   handleRoleFilterChange: (value: string) => void;
@@ -353,7 +367,7 @@ interface MembersController {
   handleDeleteMember: (member: Member) => void;
   handleCloseDelete: () => void;
   handleConfirmDelete: () => void;
-  handleExportDirectory: () => void;
+  handleExport: (format: MemberExportFormat) => void;
   handleInviteMembers: () => void;
   handleManageRolePermissions: () => void;
 }
@@ -458,11 +472,14 @@ interface MemberRow {
 - **Invitations tab is a placeholder**: invitations (backend + UI) are a
   separate later task. Join requests and Archived do not exist anywhere and
   their tabs were removed.
-- **Log-only actions**: Export directory, Invite members, and Manage role
-  permissions only `console.log`. There is no invite form (the row menu's
-  planned "Send invitation link" option is deferred to the invitations
-  task), permissions screen, or member profile yet — the backend
+- **Log-only actions**: Invite members and Manage role permissions only
+  `console.log`. There is no invite form (the row menu's planned
+  "Send invitation link" option is deferred to the invitations task),
+  permissions screen, or member profile yet — the backend
   `GET /{member_id}` and client's `getMember` are ready for one.
+- **PDF Arabic names**: the backend PDF uses standard fonts that cannot
+  shape Arabic (non-Latin-1 becomes `?`); the CSV export keeps the
+  original text.
 - **Delete limits**: members with a club account (managers) and members
   assigned to event tasks cannot be deleted (`409` from the backend);
   account removal is a separate future flow.
@@ -517,7 +534,11 @@ Manual checks (backend + local Supabase running, DevTools open):
    a regular member and confirm the success toast, the refreshed list, and
    the decremented tab count. Try deleting a member with an account and
    confirm the error toast with the backend `409` message.
-9. Click **Export directory**, **Invite members**, and **Manage role
+9. Open **Export directory** and download CSV, then PDF: confirm the files
+   (`members-<date>.csv|pdf`) contain exactly the currently filtered rows
+   (set a search/filter first), the button shows a spinner meanwhile, and a
+   success toast appears. As a Leader, confirm the export contains only
+   their department. Click **Invite members** and **Manage role
    permissions** (as Admin); confirm the `[members]` console logs.
 10. Resize below `md` (or device toolbar ~390px): the role filter is full
     width for leaders, the directory becomes list rows with initials

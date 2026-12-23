@@ -24,6 +24,7 @@ and an HTTP router. Authentication/permission dependencies live in
 | `backend/app/members/models.py`             | Validated `MemberRecord` (enriched roster row)               |
 | `backend/app/members/errors.py`             | `MemberServiceError`                                         |
 | `backend/app/members/repository.py`         | `MemberRepository` Supabase queries and error mapping        |
+| `backend/app/members/exporter.py`           | CSV/PDF builders for the export endpoint                     |
 | `backend/app/members/service.py`            | `MemberService` visibility/slicing rules and response mapping |
 | `backend/app/routers/members.py`            | HTTP endpoints (`/clubs/{club_id}/members`)                  |
 | `backend/app/auth/utils.py`                 | `SupabaseBearer`, `get_current_user`, `get_auth_db`          |
@@ -101,6 +102,7 @@ Base path: `/clubs/{club_id}/members`.
 | ------ | ----------------- | ------ | ------------------------------------------------ |
 | `GET`  | `""`              | `200`  | List visible members, sliced by `limit`/`offset` |
 | `GET`  | `/{member_id}`    | `200`  | Load one visible member                          |
+| `GET`  | `/export`         | `200`  | Download visible members as CSV or PDF           |
 | `DELETE` | `/{member_id}` | `204`  | Delete a member (Admin only)                     |
 
 Every operation is documented and secured with `SupabaseBearer` in
@@ -166,6 +168,31 @@ exist in that scope. A Department Leader requesting a member of another
 department gets the same `404` as for a missing id, so the response does
 not reveal that the member exists.
 
+### `GET /clubs/{club_id}/members/export`
+
+Downloads **all** members matching the visibility scope and filters
+(`search`, `department_id`, `role` — same parameters and leader scoping as
+the list, but no `limit`/`offset`), ordered by name. Members are fetched
+in internal chunks of 500 rows.
+
+| Name     | Type             | Notes                                          |
+| -------- | ---------------- | ---------------------------------------------- |
+| `format` | `csv \| pdf`     | Output format, default `csv`; anything else is `422` |
+
+Columns (both formats): **Name, Email, Department, Role, Joined** — the
+role is the display label (position when known, else effective role) and
+the joined date is ISO (`YYYY-MM-DD`). Missing email/department are empty.
+
+- CSV: UTF-8 with BOM (Excel opens accented/Arabic names correctly),
+  standard quoting/escaping.
+- PDF: reportlab table with a “Club members” title, generation timestamp,
+  member count, and page-number footers. The standard PDF fonts cannot
+  shape Arabic text, so non-Latin-1 characters are replaced with `?` in
+  the PDF (generation never fails; the CSV keeps the original text).
+- Response is an attachment: `members-<YYYY-MM-DD>.csv|pdf` with
+  `Content-Type: text/csv` / `application/pdf`. An empty match still
+  downloads (header-only CSV / empty-table PDF).
+
 ### `DELETE /clubs/{club_id}/members/{member_id}`
 
 Returns `204` on success. **Admin only** — a Department Leader (or an
@@ -191,8 +218,8 @@ router turns it into `HTTPException(status_code, detail)`:
 | `404`  | `Member not found`      | `GET`/`DELETE` for an unknown id, another club's member, or (GET) a member outside the Leader's department |
 | `409`  | `This member has a club account. Remove the account before deleting the member` | `DELETE` of a manager |
 | `409`  | `Member is still assigned to event tasks` | Postgres `23503` restriction on delete |
-| `422`  | FastAPI validation detail | Invalid UUID, unknown `role`, `limit` outside 1–100, negative `offset`, bad `search` length |
-| `500`  | Operation-specific message | Supabase failure or malformed row data (`Could not list members` / `Could not load the member` / `Could not delete the member`) |
+| `422`  | FastAPI validation detail | Invalid UUID, unknown `role`, bad export `format`, `limit` outside 1–100, negative `offset`, bad `search` length |
+| `500`  | Operation-specific message | Supabase failure or malformed row data (`Could not list members` / `Could not load the member` / `Could not delete the member` / `Could not export members`) |
 
 ## Database
 
@@ -217,6 +244,9 @@ separate task).
   role or department assignment, no archiving (there is no status column).
   Managers (members with accounts) cannot be deleted until an
   account-removal flow exists.
+- **PDF Arabic text**: reportlab's standard fonts cannot shape Arabic, so
+  non-Latin-1 characters render as `?` in PDFs (CSV is unaffected). An
+  embedded Arabic font is a possible follow-up.
 - **No summary endpoint**: the frontend's "All members" tab count comes
   from an unfiltered (visibility-scoped) `limit=1` list request.
   "New this month" needs a later summary task; invitations pending

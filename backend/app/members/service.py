@@ -5,8 +5,18 @@ club, while a Department Leader only ever sees members of their own
 department. Supabase details stay in the repository.
 """
 
+from datetime import UTC, datetime
+
 from app.auth.utils import CurrentUser
 from app.members.errors import MemberServiceError
+from app.members.exporter import (
+    CSV_MEDIA_TYPE,
+    PDF_MEDIA_TYPE,
+    ExportedFile,
+    ExportFormat,
+    build_csv,
+    build_pdf,
+)
 from app.members.models import MemberRecord
 from app.members.repository import MemberRepository
 from app.members.schemas import MemberListResponse, MemberResponse
@@ -79,6 +89,61 @@ class MemberService:
             total=total,
             limit=limit,
             offset=offset,
+        )
+
+    def export_members(
+        self,
+        club_id: str,
+        user: CurrentUser,
+        *,
+        export_format: ExportFormat = "csv",
+        search: str | None = None,
+        department_id: str | None = None,
+        role: str | None = None,
+    ) -> ExportedFile:
+        """Export every member visible to the user, matching the filters.
+
+        Visibility is identical to ``list_members`` (a Department Leader is
+        scoped to their own department even when another department was
+        requested) but without pagination: the whole filtered set is
+        exported, ordered by name.
+
+        Args:
+            club_id: Id of the club from the request URL.
+            user: Account context resolved from the bearer token.
+            export_format: ``"csv"`` or ``"pdf"``.
+            search: Optional term matched against name and email.
+            department_id: Optional department restriction (Admins only).
+            role: Optional effective role filter.
+
+        Returns:
+            The generated file content, its media type, and a dated
+            download filename.
+
+        """
+        generated_at = datetime.now(UTC)
+        visible_department_id = self._visible_department_id(user, department_id)
+        if user.role != "admin" and visible_department_id is None:
+            records: list[MemberRecord] = []
+        else:
+            records = self.repository.list_all_members(
+                club_id,
+                department_id=visible_department_id,
+                search=search,
+                role=role,
+            )
+
+        date_stamp = generated_at.date().isoformat()
+        if export_format == "pdf":
+            return ExportedFile(
+                content=build_pdf(records, generated_at),
+                media_type=PDF_MEDIA_TYPE,
+                filename=f"members-{date_stamp}.pdf",
+            )
+        return ExportedFile(
+            content=build_csv(records),
+            media_type=CSV_MEDIA_TYPE,
+            filename=f"members-{date_stamp}.csv",
         )
 
     def get_member(

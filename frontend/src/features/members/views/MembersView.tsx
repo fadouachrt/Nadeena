@@ -1,5 +1,7 @@
 import { Button, Input, Select } from "../../../shared/ui";
 import type { SelectOption } from "../../../shared/ui";
+import type { MemberExportFormat } from "../api";
+import { ExportMenu } from "../components/ExportMenu";
 import { MemberListRow } from "../components/MemberListRow";
 import { MemberTable } from "../components/MemberTable";
 import { MembersPagination } from "../components/MembersPagination";
@@ -22,6 +24,7 @@ export interface MembersViewProps {
   currentPage: number;
   loading: boolean;
   error: string;
+  isExporting: boolean;
   onQueryChange: (value: string) => void;
   onDepartmentFilterChange: (value: string) => void;
   onRoleFilterChange: (value: string) => void;
@@ -29,26 +32,9 @@ export interface MembersViewProps {
   onPageChange: (page: number) => void;
   onRetry: () => void;
   onDeleteMember: (member: Member) => void;
-  onExportDirectory: () => void;
+  onExport: (format: MemberExportFormat) => void;
   onInviteMembers: () => void;
   onManageRolePermissions: () => void;
-}
-
-function DownloadIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      className="h-4 w-4"
-      aria-hidden="true"
-    >
-      <path d="M12 3v12" />
-      <path d="m7 10 5 5 5-5" />
-      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-    </svg>
-  );
 }
 
 function PlusIcon() {
@@ -102,6 +88,7 @@ export function MembersView({
   currentPage,
   loading,
   error,
+  isExporting,
   onQueryChange,
   onDepartmentFilterChange,
   onRoleFilterChange,
@@ -109,7 +96,7 @@ export function MembersView({
   onPageChange,
   onRetry,
   onDeleteMember,
-  onExportDirectory,
+  onExport,
   onInviteMembers,
   onManageRolePermissions,
 }: MembersViewProps) {
@@ -131,12 +118,7 @@ export function MembersView({
         </div>
 
         <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
-          <Button variant="secondary" onClick={onExportDirectory} className="w-full sm:w-auto">
-            <span className="inline-flex items-center justify-center gap-2">
-              <DownloadIcon />
-              Export directory
-            </span>
-          </Button>
+          <ExportMenu exporting={isExporting} onExport={onExport} />
           <Button onClick={onInviteMembers} className="w-full shadow-ui-sm sm:w-auto">
             <span className="inline-flex items-center justify-center gap-2">
               <PlusIcon />

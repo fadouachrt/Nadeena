@@ -153,11 +153,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
-/** List one page of members in a club, optionally filtered and sliced server-side. */
-export async function listMembers(
-  clubId: string,
-  params: MemberListParams = {},
-): Promise<MemberPage> {
+/** File format of a members export. */
+export type MemberExportFormat = "csv" | "pdf";
+
+/** A downloaded export file and its suggested filename. */
+export interface MemberExport {
+  blob: Blob;
+  filename: string;
+}
+
+function listSearchParams(params: MemberListParams): URLSearchParams {
   const searchParams = new URLSearchParams();
   const search = params.search?.trim();
   if (search) {
@@ -175,6 +180,40 @@ export async function listMembers(
   if (params.offset !== undefined) {
     searchParams.set("offset", String(params.offset));
   }
+  return searchParams;
+}
+
+async function requestFile(path: string): Promise<MemberExport> {
+  const token = getAccessToken();
+  if (!token) {
+    throw new MemberApiError(401, "Your session has expired. Please sign in again.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new MemberApiError(0, "Cannot reach the server. Check your connection.");
+  }
+
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    throw new MemberApiError(response.status, readError(body));
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? null;
+  return { blob: await response.blob(), filename: filename ?? "" };
+}
+
+/** List one page of members in a club, optionally filtered and sliced server-side. */
+export async function listMembers(
+  clubId: string,
+  params: MemberListParams = {},
+): Promise<MemberPage> {
+  const searchParams = listSearchParams(params);
   const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : "";
   const page = await request<MemberListRow>(
     `/clubs/${encodeURIComponent(clubId)}/members${suffix}`,
@@ -185,6 +224,20 @@ export async function listMembers(
     limit: page.limit,
     offset: page.offset,
   };
+}
+
+/** Export the members matching the filters as a CSV or PDF download. */
+export async function exportMembers(
+  clubId: string,
+  params: MemberListParams & { format: MemberExportFormat },
+): Promise<MemberExport> {
+  const searchParams = listSearchParams(params);
+  searchParams.set("format", params.format);
+  const result = await requestFile(
+    `/clubs/${encodeURIComponent(clubId)}/members/export?${searchParams.toString()}`,
+  );
+  const fallback = `members-${new Date().toISOString().slice(0, 10)}.${params.format}`;
+  return { blob: result.blob, filename: result.filename || fallback };
 }
 
 /** Delete a member from a club (Admin only; 409 when the member has an account or task assignments). */

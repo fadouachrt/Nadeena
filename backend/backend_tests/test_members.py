@@ -104,6 +104,28 @@ class FakeMemberRepository:
             return None
         return row
 
+    def list_all_members(
+        self,
+        club_id: str,
+        *,
+        department_id: str | None = None,
+        search: str | None = None,
+        role: str | None = None,
+    ) -> list[MemberRecord]:
+        rows = [row for row in self.records.values() if str(row.club_id) == club_id]
+        if department_id is not None:
+            rows = [row for row in rows if str(row.department_id) == department_id]
+        if role is not None:
+            rows = [row for row in rows if row.role == role]
+        term = search.strip().lower() if search else ""
+        if term:
+            rows = [
+                row
+                for row in rows
+                if term in row.full_name.lower() or term in (row.email or "").lower()
+            ]
+        return sorted(rows, key=lambda row: row.full_name)
+
     def delete_member(self, club_id: str, member_id: str) -> bool:
         if self.fail_delete:
             raise MemberServiceError(409, "Member is still assigned to event tasks")
@@ -590,3 +612,140 @@ def test_delete_endpoint_reports_manager_and_missing_members() -> None:
     assert blocked.status_code == 409
     assert missing.status_code == 404
     assert missing.json()["detail"] == "Member not found"
+
+
+# ---------- export ----------
+
+
+def test_build_csv_escapes_and_labels_rows() -> None:
+    from app.members.exporter import build_csv
+
+    records = [
+        make_record(
+            'Doe, Jane "JD"',
+            department_name="Engineering",
+            email="jane@alder.edu",
+            role="department_leader",
+            position="co_manager",
+        ),
+        make_record("No Dept"),
+    ]
+
+    text = build_csv(records).decode("utf-8-sig")
+
+    assert text.splitlines()[0] == "Name,Email,Department,Role,Joined"
+    assert '"Doe, Jane ""JD""",jane@alder.edu,Engineering,Co-manager,2025-08-24' in text
+    assert "No Dept,,,Member,2025-08-24" in text
+
+
+def test_build_csv_empty_has_header_only() -> None:
+    from app.members.exporter import build_csv
+
+    assert build_csv([]).decode("utf-8-sig").splitlines() == [
+        "Name,Email,Department,Role,Joined"
+    ]
+
+
+def test_build_pdf_produces_pdf_bytes() -> None:
+    from datetime import UTC, datetime
+
+    from app.members.exporter import build_pdf
+
+    content = build_pdf([make_record("Alex Morgan")], datetime.now(UTC))
+
+    assert content.startswith(b"%PDF")
+    assert len(content) > 500
+
+
+def test_export_service_scopes_leader_and_applies_filters() -> None:
+    service = service_with(*directory_records())
+
+    leader_csv = service.export_members(
+        str(CLUB), make_leader(CLUB, DEPARTMENT_A), export_format="csv"
+    )
+    leader_text = leader_csv.content.decode("utf-8-sig")
+    assert "Maya Chen" in leader_text
+    assert "Sofia Patel" not in leader_text
+    assert leader_csv.media_type == "text/csv"
+    assert leader_csv.filename.endswith(".csv")
+
+    filtered = service.export_members(
+        str(CLUB), make_admin(CLUB), search="sofia", export_format="csv"
+    )
+    assert "Sofia Patel" in filtered.content.decode("utf-8-sig")
+    assert "Maya Chen" not in filtered.content.decode("utf-8-sig")
+
+
+def test_export_service_pdf_and_leader_without_department() -> None:
+    service = service_with(*directory_records())
+    leader = make_user(CLUB, role="department_leader", department_id=None)
+
+    pdf = service.export_members(str(CLUB), make_admin(CLUB), export_format="pdf")
+    empty = service.export_members(str(CLUB), leader, export_format="csv")
+
+    assert pdf.media_type == "application/pdf"
+    assert pdf.filename.endswith(".pdf")
+    assert pdf.content.startswith(b"%PDF")
+    assert empty.content.decode("utf-8-sig").splitlines() == [
+        "Name,Email,Department,Role,Joined"
+    ]
+
+
+def test_export_route_returns_csv_download() -> None:
+    app.dependency_overrides[get_current_user] = lambda: make_admin(CLUB)
+    app.dependency_overrides[get_member_service] = lambda: service_with(
+        *directory_records()
+    )
+    try:
+        response = TestClient(app).get(f"/clubs/{CLUB}/members/export")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert 'attachment; filename="members-' in response.headers["content-disposition"]
+    assert "Alex Morgan" in response.text
+
+
+def test_export_route_returns_pdf_and_scopes_leader() -> None:
+    app.dependency_overrides[get_current_user] = lambda: make_leader(CLUB, DEPARTMENT_A)
+    app.dependency_overrides[get_member_service] = lambda: service_with(
+        *directory_records()
+    )
+    try:
+        response = TestClient(app).get(
+            f"/clubs/{CLUB}/members/export", params={"format": "pdf"}
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/pdf")
+    assert response.content.startswith(b"%PDF")
+
+
+def test_export_route_validates_format_and_club() -> None:
+    app.dependency_overrides[get_member_service] = lambda: service_with()
+    try:
+        app.dependency_overrides[get_current_user] = lambda: make_admin(CLUB)
+        bad_format = TestClient(app).get(
+            f"/clubs/{CLUB}/members/export", params={"format": "xlsx"}
+        )
+
+        app.dependency_overrides[get_current_user] = lambda: make_admin(make_club().id)
+        other_club = TestClient(app).get(f"/clubs/{CLUB}/members/export")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert bad_format.status_code == 422
+    assert other_club.status_code == 403
+
+
+def test_export_route_requires_token_and_is_not_a_member_id() -> None:
+    app.dependency_overrides[get_db] = lambda: None
+    try:
+        response = TestClient(app).get(f"/clubs/{CLUB}/members/export")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 401

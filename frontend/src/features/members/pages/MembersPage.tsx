@@ -25,6 +25,7 @@ export function MembersPage() {
         currentPage={controller.currentPage}
         loading={controller.loading}
         error={controller.error}
+        isExporting={controller.isExporting}
         onQueryChange={controller.handleQueryChange}
         onDepartmentFilterChange={controller.handleDepartmentFilterChange}
         onRoleFilterChange={controller.handleRoleFilterChange}
@@ -32,7 +33,7 @@ export function MembersPage() {
         onPageChange={controller.handlePageChange}
         onRetry={controller.handleRetry}
         onDeleteMember={controller.handleDeleteMember}
-        onExportDirectory={controller.handleExportDirectory}
+        onExport={controller.handleExport}
         onInviteMembers={controller.handleInviteMembers}
         onManageRolePermissions={controller.handleManageRolePermissions}
       />

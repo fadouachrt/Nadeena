@@ -4,7 +4,8 @@ import type { SelectOption } from "../../../shared/ui";
 import { useAuth } from "../../auth/AuthProvider";
 import { listDepartments } from "../../departments/api";
 import type { Department } from "../../departments/types";
-import { deleteMember, listMembers } from "../api";
+import { deleteMember, exportMembers, listMembers } from "../api";
+import type { MemberExportFormat } from "../api";
 import type { Member, MemberRole, MemberTab, MemberTabId } from "../types";
 
 /** Everything the members view needs from the controller. */
@@ -27,6 +28,7 @@ export interface MembersController {
   error: string;
   deletingMember: Member | null;
   isDeleting: boolean;
+  isExporting: boolean;
   handleQueryChange: (value: string) => void;
   handleDepartmentFilterChange: (value: string) => void;
   handleRoleFilterChange: (value: string) => void;
@@ -36,7 +38,7 @@ export interface MembersController {
   handleDeleteMember: (member: Member) => void;
   handleCloseDelete: () => void;
   handleConfirmDelete: () => void;
-  handleExportDirectory: () => void;
+  handleExport: (format: MemberExportFormat) => void;
   handleInviteMembers: () => void;
   handleManageRolePermissions: () => void;
 }
@@ -62,8 +64,9 @@ const ROLE_OPTIONS: readonly SelectOption[] = [
  * the server also scopes a Department Leader to their own department, so
  * leaders do not get a department filter at all. Membership management
  * (row delete menu, role-permissions button) is Admin-only in the UI and
- * on the server. Export/invite/permissions have no backend yet and only
- * log for now.
+ * on the server. Export downloads the currently filtered, visible members
+ * from the backend; invite/permissions have no backend yet and only log
+ * for now.
  */
 export function useMembersController(): MembersController {
   const { user } = useAuth();
@@ -91,6 +94,7 @@ export function useMembersController(): MembersController {
   const [reloadKey, setReloadKey] = useState(0);
   const [deletingMember, setDeletingMember] = useState<Member | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -204,8 +208,34 @@ export function useMembersController(): MembersController {
     setCurrentPage(Math.min(Math.max(1, page), totalPages));
   }
 
-  function handleExportDirectory() {
-    console.log("[members] export directory clicked");
+  async function handleExport(format: MemberExportFormat) {
+    if (isExporting || !clubId) return;
+    setIsExporting(true);
+
+    try {
+      const { blob, filename } = await exportMembers(clubId, {
+        search: debouncedQuery || undefined,
+        departmentId: departmentFilter !== "all" ? departmentFilter : undefined,
+        role: roleFilter !== "all" ? (roleFilter as MemberRole) : undefined,
+        format,
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Members exported.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not export members.",
+        { title: "Export failed" },
+      );
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   function handleInviteMembers() {
@@ -293,6 +323,7 @@ export function useMembersController(): MembersController {
     error,
     deletingMember,
     isDeleting,
+    isExporting,
     handleQueryChange,
     handleDepartmentFilterChange,
     handleRoleFilterChange,
@@ -302,7 +333,7 @@ export function useMembersController(): MembersController {
     handleDeleteMember,
     handleCloseDelete,
     handleConfirmDelete,
-    handleExportDirectory,
+    handleExport,
     handleInviteMembers,
     handleManageRolePermissions,
   };
