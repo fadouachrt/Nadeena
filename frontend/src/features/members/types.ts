@@ -25,15 +25,3 @@ export interface MemberTab {
   label: string;
   count?: number;
 }
-
-/** Which icon a stat card shows (the view maps this to an SVG). */
-export type MemberStatIcon = "members";
-
-/** One summary card above the directory. */
-export interface MemberStat {
-  id: string;
-  label: string;
-  value: number | string;
-  detail: string;
-  icon: MemberStatIcon;
-}

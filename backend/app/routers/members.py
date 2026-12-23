@@ -77,3 +77,20 @@ def get_member(
         return service.get_member(str(club_id), str(member_id), user)
     except MemberServiceError as exc:
         _raise_http_error(exc)
+
+
+@router.delete("/{member_id}", status_code=204)
+def delete_member(
+    club_id: UUID,
+    member_id: UUID,
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[MemberService, Depends(get_member_service)],
+) -> None:
+    """Delete a member from the club (Admin only)."""
+    require_club_member(club_id, user)
+    if user.role != "admin":
+        raise HTTPException(403, "Only club admins can manage membership")
+    try:
+        service.delete_member(str(club_id), str(member_id))
+    except MemberServiceError as exc:
+        _raise_http_error(exc)

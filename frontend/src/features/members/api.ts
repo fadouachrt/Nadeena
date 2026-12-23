@@ -187,6 +187,14 @@ export async function listMembers(
   };
 }
 
+/** Delete a member from a club (Admin only; 409 when the member has an account or task assignments). */
+export async function deleteMember(clubId: string, memberId: string): Promise<void> {
+  await request<void>(
+    `/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE" },
+  );
+}
+
 /** Load one member in a club (404 when missing or outside the caller's scope). */
 export async function getMember(clubId: string, memberId: string): Promise<Member> {
   const row = await request<MemberRow>(

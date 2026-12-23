@@ -1,9 +1,10 @@
 import type { Member } from "../types";
-import { MemberActionsButton } from "./MemberActionsButton";
+import { MemberActionsMenu } from "./MemberActionsMenu";
 
 export interface MemberListRowProps {
   member: Member;
-  onMemberActions: (member: Member) => void;
+  showActions: boolean;
+  onDeleteMember: (member: Member) => void;
 }
 
 function initials(fullName: string): string {
@@ -19,7 +20,7 @@ function initials(fullName: string): string {
  * Mobile list row: the table's fields stacked into one line per member
  * (avatar, name/email, department • role • joined, actions).
  */
-export function MemberListRow({ member, onMemberActions }: MemberListRowProps) {
+export function MemberListRow({ member, showActions, onDeleteMember }: MemberListRowProps) {
   return (
     <li className="flex items-center gap-3 px-4 py-3 sm:px-5">
       <span
@@ -39,7 +40,7 @@ export function MemberListRow({ member, onMemberActions }: MemberListRowProps) {
         </p>
       </div>
 
-      <MemberActionsButton member={member} onActions={onMemberActions} />
+      {showActions && <MemberActionsMenu member={member} onDelete={onDeleteMember} />}
     </li>
   );
 }

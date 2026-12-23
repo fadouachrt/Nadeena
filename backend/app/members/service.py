@@ -13,7 +13,7 @@ from app.members.schemas import MemberListResponse, MemberResponse
 
 
 class MemberService:
-    """List and load members visible to the signed-in account.
+    """List and load members visible to the signed-in account, and delete members.
 
     Example:
         service = MemberService(MemberRepository(db))
@@ -114,6 +114,35 @@ class MemberService:
         if row is None:
             raise MemberServiceError(404, "Member not found")
         return self._to_response(row)
+
+    def delete_member(self, club_id: str, member_id: str) -> None:
+        """Delete one member from the club.
+
+        The caller must already be an Admin of the club (enforced by the
+        router). Members with a linked club account cannot be deleted this
+        way: the database requires every manager to have a roster record,
+        so removing an account is a separate flow.
+
+        Args:
+            club_id: Id of the club from the request URL.
+            member_id: Id of the roster member to delete.
+
+        Raises:
+            MemberServiceError: 404 when the member does not exist in the club.
+            MemberServiceError: 409 when the member has a club account, or
+                is still assigned to event tasks.
+
+        """
+        row = self.repository.get_member(club_id, member_id)
+        if row is None:
+            raise MemberServiceError(404, "Member not found")
+        if row.account_id is not None:
+            raise MemberServiceError(
+                409,
+                "This member has a club account. Remove the account before deleting the member",
+            )
+        if not self.repository.delete_member(club_id, member_id):
+            raise MemberServiceError(404, "Member not found")
 
     @staticmethod
     def _visible_department_id(user: CurrentUser, department_id: str | None) -> str | None:

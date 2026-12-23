@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import { useToast } from "../../../shared/ui";
 import type { SelectOption } from "../../../shared/ui";
 import { useAuth } from "../../auth/AuthProvider";
 import { listDepartments } from "../../departments/api";
 import type { Department } from "../../departments/types";
-import { listMembers } from "../api";
-import type { Member, MemberRole, MemberStat, MemberTab, MemberTabId } from "../types";
+import { deleteMember, listMembers } from "../api";
+import type { Member, MemberRole, MemberTab, MemberTabId } from "../types";
 
 /** Everything the members view needs from the controller. */
 export interface MembersController {
   members: Member[];
-  stats: MemberStat[];
   tabs: MemberTab[];
   activeTabId: MemberTabId;
   query: string;
@@ -18,21 +18,27 @@ export interface MembersController {
   departmentOptions: SelectOption[];
   roleOptions: SelectOption[];
   showDepartmentFilter: boolean;
+  canManageMembers: boolean;
+  canManageRolePermissions: boolean;
   membersSummary: string;
   totalPages: number;
   currentPage: number;
   loading: boolean;
   error: string;
+  deletingMember: Member | null;
+  isDeleting: boolean;
   handleQueryChange: (value: string) => void;
   handleDepartmentFilterChange: (value: string) => void;
   handleRoleFilterChange: (value: string) => void;
   handleTabChange: (tabId: MemberTabId) => void;
   handlePageChange: (page: number) => void;
   handleRetry: () => void;
+  handleDeleteMember: (member: Member) => void;
+  handleCloseDelete: () => void;
+  handleConfirmDelete: () => void;
   handleExportDirectory: () => void;
   handleInviteMembers: () => void;
   handleManageRolePermissions: () => void;
-  handleMemberActions: (member: Member) => void;
 }
 
 /** Debounce period for search-as-you-type requests. */
@@ -54,11 +60,14 @@ const ROLE_OPTIONS: readonly SelectOption[] = [
  *
  * Search, department/role filters, and paging are applied by the server;
  * the server also scopes a Department Leader to their own department, so
- * leaders do not get a department filter at all. Export/invite/permissions
- * and row actions have no backend yet and only log for now.
+ * leaders do not get a department filter at all. Membership management
+ * (row delete menu, role-permissions button) is Admin-only in the UI and
+ * on the server. Export/invite/permissions have no backend yet and only
+ * log for now.
  */
 export function useMembersController(): MembersController {
   const { user } = useAuth();
+  const toast = useToast();
   const clubId = user?.club_id ?? "";
   const isAdmin = user?.role === "admin";
 
@@ -75,6 +84,8 @@ export function useMembersController(): MembersController {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const [deletingMember, setDeletingMember] = useState<Member | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -103,8 +114,8 @@ export function useMembersController(): MembersController {
     };
   }, [clubId, isAdmin]);
 
-  // Unfiltered (but visibility-scoped) total for the stat card and the
-  // "All members" tab count, fetched as a one-row page.
+  // Unfiltered (but visibility-scoped) total for the "All members" tab
+  // count, fetched as a one-row page.
   useEffect(() => {
     if (!clubId) return;
 
@@ -200,8 +211,39 @@ export function useMembersController(): MembersController {
     console.log("[members] manage role permissions clicked");
   }
 
-  function handleMemberActions(member: Member) {
-    console.log("[members] actions clicked for:", member.fullName, member.id);
+  function handleDeleteMember(member: Member) {
+    if (!isAdmin) return;
+    setDeletingMember(member);
+  }
+
+  function handleCloseDelete() {
+    if (isDeleting) return;
+    setDeletingMember(null);
+  }
+
+  async function handleConfirmDelete() {
+    const member = deletingMember;
+    if (isDeleting || !isAdmin || !clubId || !member) return;
+    setIsDeleting(true);
+
+    try {
+      await deleteMember(clubId, member.id);
+      setDeletingMember(null);
+      toast.success(`Deleted ${member.fullName}.`);
+      handleRetry();
+      // Deleting the last row of a later page would leave an empty page.
+      if (members.length === 1 && currentPage > 1) {
+        setCurrentPage((page) => page - 1);
+      }
+    } catch (err) {
+      setDeletingMember(null);
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete the member.",
+        { title: "Delete failed" },
+      );
+    } finally {
+      setIsDeleting(false);
+    }
   }
 
   const offset = (currentPage - 1) * PAGE_SIZE;
@@ -209,20 +251,6 @@ export function useMembersController(): MembersController {
     total === 0
       ? "No members to show"
       : `Showing ${offset + 1}–${offset + members.length} of ${total} members`;
-
-  const stats: MemberStat[] = [
-    {
-      id: "total-members",
-      label: "Total members",
-      value: totalMembers ?? "—",
-      detail: isAdmin
-        ? departments.length > 0
-          ? `Across ${departments.length} department${departments.length === 1 ? "" : "s"}`
-          : "In this club"
-        : "Your department",
-      icon: "members",
-    },
-  ];
 
   const tabs: MemberTab[] = [
     {
@@ -243,7 +271,6 @@ export function useMembersController(): MembersController {
 
   return {
     members,
-    stats,
     tabs,
     activeTabId,
     query,
@@ -252,21 +279,27 @@ export function useMembersController(): MembersController {
     departmentOptions,
     roleOptions: [...ROLE_OPTIONS],
     showDepartmentFilter: isAdmin,
+    canManageMembers: isAdmin,
+    canManageRolePermissions: isAdmin,
     membersSummary,
     totalPages,
     currentPage,
     loading,
     error,
+    deletingMember,
+    isDeleting,
     handleQueryChange,
     handleDepartmentFilterChange,
     handleRoleFilterChange,
     handleTabChange,
     handlePageChange,
     handleRetry,
+    handleDeleteMember,
+    handleCloseDelete,
+    handleConfirmDelete,
     handleExportDirectory,
     handleInviteMembers,
     handleManageRolePermissions,
-    handleMemberActions,
   };
 }
 

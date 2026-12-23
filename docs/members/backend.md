@@ -1,14 +1,14 @@
 # Members — Backend
 
-The backend implements the **club-scoped members directory** as read-only
-endpoints: an Admin lists every member of the club, while a Department
+The backend implements the **club-scoped members directory**: an Admin
+lists every member of the club and can delete members, while a Department
 Leader only ever sees the members of their own department. The server does
 the slicing (`limit`/`offset`) and reports the matching total, so the
 frontend can render pagination directly.
 
-This is one step at a time: there are no mutations (create/update/delete/
-invite) and no summary/statistics endpoint yet — invitations and the
-frontend's other tabs are separate later tasks (see
+This is one step at a time: besides delete there are no mutations
+(create/update/invite) and no summary/statistics endpoint yet — invitations
+and the frontend's other tabs are separate later tasks (see
 [Current limitations](#current-limitations)).
 
 The design mirrors `backend/app/departments`: Pydantic schemas, a domain
@@ -40,8 +40,9 @@ schemas -> MemberService -> MemberRepository -> Supabase
 
 - `MemberService` owns the visibility rules (Admin sees the club, a
   Department Leader only their department), the leader-without-department
-  rule, and conversion from `MemberRecord` to `MemberResponse`. It never
-  sees a raw Supabase response.
+  rule, the delete rules (members with accounts are not deletable), and
+  conversion from `MemberRecord` to `MemberResponse`. It never sees a raw
+  Supabase response.
 - `MemberRepository` owns the `roster_members` queries (club scope,
   department/search/role filters, count + `range` slicing, ordering by
   `full_name`), batch enrichment of department names and account
@@ -71,9 +72,12 @@ scheme is declared as `SupabaseBearer` (`type: http`, `scheme: bearer`,
 `bearerFormat: JWT`), so `/docs` shows the **Authorize** button. Swagger
 expects the raw JWT from `session.access_token`, not the whole login JSON.
 
-Both endpoints call `require_club_member(club_id, user)`, which checks that
-the account belongs to the club in the URL. Visibility is then applied by
-the service:
+The read endpoints call `require_club_member(club_id, user)`, which checks
+that the account belongs to the club in the URL. Visibility is then applied
+by the service. `DELETE` additionally requires an Admin of the club (the
+router raises `403 "Only club admins can manage membership"` otherwise —
+`require_admin`'s message is departments-specific, so members checks the
+role locally):
 
 | Caller                              | List / summary counts                    | `GET /{member_id}`                                  |
 | ----------------------------------- | ------------------------------------------ | --------------------------------------------------- |
@@ -84,8 +88,9 @@ the service:
 | Status | When                                                           |
 | ------ | -------------------------------------------------------------- |
 | `401`  | Authorization header missing, invalid, or expired              |
-| `403`  | Account is not a member of `club_id`                           |
+| `403`  | Account is not a member of `club_id`, or a non-Admin calling `DELETE` |
 | `404`  | Member does not exist in the club, or is outside the Leader's department |
+| `409`  | `DELETE` of a member with a club account, or still assigned to event tasks |
 | `422`  | Invalid `club_id`/`member_id` UUID, `role`, `limit`, or `offset` |
 
 ## Endpoints
@@ -96,6 +101,7 @@ Base path: `/clubs/{club_id}/members`.
 | ------ | ----------------- | ------ | ------------------------------------------------ |
 | `GET`  | `""`              | `200`  | List visible members, sliced by `limit`/`offset` |
 | `GET`  | `/{member_id}`    | `200`  | Load one visible member                          |
+| `DELETE` | `/{member_id}` | `204`  | Delete a member (Admin only)                     |
 
 Every operation is documented and secured with `SupabaseBearer` in
 `/openapi.json`.
@@ -160,6 +166,21 @@ exist in that scope. A Department Leader requesting a member of another
 department gets the same `404` as for a missing id, so the response does
 not reveal that the member exists.
 
+### `DELETE /clubs/{club_id}/members/{member_id}`
+
+Returns `204` on success. **Admin only** — a Department Leader (or an
+account from another club) gets `403`. Deletion removes the
+`roster_members` row and is not cascading:
+
+- A member **with a linked account** (manager) cannot be deleted this way —
+  `409 "This member has a club account. Remove the account before deleting
+  the member"`. The database requires every manager to have a roster
+  record, so account removal is a separate future flow.
+- A member still referenced by event task assignments
+  (`ON DELETE RESTRICT`) maps Postgres `23503` to
+  `409 "Member is still assigned to event tasks"`.
+- A missing member (or another club's) returns `404`.
+
 ## Errors
 
 `MemberRepository` maps Supabase failures to `MemberServiceError`, and the
@@ -167,9 +188,11 @@ router turns it into `HTTPException(status_code, detail)`:
 
 | Status | Detail                  | Cause                                                        |
 | ------ | ----------------------- | ------------------------------------------------------------ |
-| `404`  | `Member not found`      | `GET` for an unknown id, another club's member, or a member outside the Leader's department |
+| `404`  | `Member not found`      | `GET`/`DELETE` for an unknown id, another club's member, or (GET) a member outside the Leader's department |
+| `409`  | `This member has a club account. Remove the account before deleting the member` | `DELETE` of a manager |
+| `409`  | `Member is still assigned to event tasks` | Postgres `23503` restriction on delete |
 | `422`  | FastAPI validation detail | Invalid UUID, unknown `role`, `limit` outside 1–100, negative `offset`, bad `search` length |
-| `500`  | Operation-specific message | Supabase failure or malformed row data (`Could not list members` / `Could not load the member`) |
+| `500`  | Operation-specific message | Supabase failure or malformed row data (`Could not list members` / `Could not load the member` / `Could not delete the member`) |
 
 ## Database
 
@@ -190,13 +213,14 @@ separate task).
 
 ## Current limitations
 
-- **Read-only**: no create/update/delete, no invite flow, no role or
-  department assignment, no archiving (there is no status column). Manager
-  roster integrity triggers in migration 003 apply to future write work.
-- **No summary endpoint**: the frontend shows only a **Total members** card,
-  fed by an unfiltered (visibility-scoped) `limit=1` list request whose
-  `total` is the scoped member count. "New this month" needs a later summary
-  task; invitations pending additionally depends on the `club_invites` task.
+- **Delete is the only mutation**: no create/update, no invite flow, no
+  role or department assignment, no archiving (there is no status column).
+  Managers (members with accounts) cannot be deleted until an
+  account-removal flow exists.
+- **No summary endpoint**: the frontend's "All members" tab count comes
+  from an unfiltered (visibility-scoped) `limit=1` list request.
+  "New this month" needs a later summary task; invitations pending
+  additionally depends on the `club_invites` task.
 - **Join requests** have no table yet and are not represented at all (the
   frontend tab was removed; there is also no archived concept — no status
   column exists).

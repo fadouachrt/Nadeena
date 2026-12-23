@@ -1,6 +1,7 @@
 """Member directory tests: schemas, service scoping/slicing, router, and access."""
 
 from datetime import date
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -54,9 +55,15 @@ def make_record(
 class FakeMemberRepository:
     """In-memory stand-in for MemberRepository (no Supabase needed)."""
 
-    def __init__(self, records: list[MemberRecord] | None = None) -> None:
-        """Store records by id."""
+    def __init__(
+        self,
+        records: list[MemberRecord] | None = None,
+        *,
+        fail_delete: bool = False,
+    ) -> None:
+        """Store records by id and optionally simulate a RESTRICT failure."""
         self.records = {str(row.id): row for row in records or []}
+        self.fail_delete = fail_delete
 
     def list_members(
         self,
@@ -97,10 +104,19 @@ class FakeMemberRepository:
             return None
         return row
 
+    def delete_member(self, club_id: str, member_id: str) -> bool:
+        if self.fail_delete:
+            raise MemberServiceError(409, "Member is still assigned to event tasks")
+        row = self.records.get(member_id)
+        if row is None or str(row.club_id) != club_id:
+            return False
+        del self.records[member_id]
+        return True
 
-def service_with(*records: MemberRecord) -> MemberService:
+
+def service_with(*records: MemberRecord, **kwargs: Any) -> MemberService:
     """Create a service backed by the fake repository."""
-    return MemberService(FakeMemberRepository(list(records)))
+    return MemberService(FakeMemberRepository(list(records), **kwargs))
 
 
 def directory_records() -> list[MemberRecord]:
@@ -463,3 +479,114 @@ def test_list_endpoint_validates_query_params() -> None:
     assert bad_role.status_code == 422
     assert bad_limit.status_code == 422
     assert bad_offset.status_code == 422
+
+
+# ---------- delete ----------
+
+
+def test_service_delete_removes_regular_member() -> None:
+    row = make_record("Alex Morgan")
+    service = service_with(row)
+
+    service.delete_member(str(CLUB), str(row.id))
+
+    assert service.list_members(str(CLUB), make_admin(CLUB)).total == 0
+
+
+def test_service_delete_rejects_member_with_account() -> None:
+    row = make_record("Maya Chen", role="admin", account_id=uuid4())
+    service = service_with(row)
+
+    with pytest.raises(MemberServiceError) as exc_info:
+        service.delete_member(str(CLUB), str(row.id))
+
+    assert exc_info.value.status_code == 409
+    assert "account" in exc_info.value.detail
+
+
+def test_service_delete_rejects_assigned_member() -> None:
+    row = make_record("Alex Morgan")
+    service = service_with(row, fail_delete=True)
+
+    with pytest.raises(MemberServiceError) as exc_info:
+        service.delete_member(str(CLUB), str(row.id))
+
+    assert exc_info.value.status_code == 409
+
+
+def test_service_delete_missing_or_other_club_member_returns_404() -> None:
+    foreign = make_record("Foreign", club_id=make_club().id)
+    service = service_with(foreign)
+
+    with pytest.raises(MemberServiceError) as missing:
+        service.delete_member(str(CLUB), str(uuid4()))
+    with pytest.raises(MemberServiceError) as other_club:
+        service.delete_member(str(CLUB), str(foreign.id))
+
+    assert missing.value.status_code == 404
+    assert other_club.value.status_code == 404
+
+
+def test_router_exposes_delete_route() -> None:
+    from fastapi.routing import APIRoute
+
+    from app.routers.members import router
+
+    routes = {
+        (route.path, method)
+        for route in router.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods or set()
+    }
+
+    assert ("/clubs/{club_id}/members/{member_id}", "DELETE") in routes
+
+
+def test_delete_endpoint_deletes_member_for_admin() -> None:
+    row = make_record("Alex Morgan")
+    service = service_with(row)
+    app.dependency_overrides[get_current_user] = lambda: make_admin(CLUB)
+    app.dependency_overrides[get_member_service] = lambda: service
+    try:
+        response = TestClient(app).delete(f"/clubs/{CLUB}/members/{row.id}")
+        remaining = service.list_members(str(CLUB), make_admin(CLUB))
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 204
+    assert remaining.total == 0
+
+
+def test_delete_endpoint_rejects_leader_and_other_club_admin() -> None:
+    row = make_record("Alex Morgan")
+    app.dependency_overrides[get_member_service] = lambda: service_with(row)
+    try:
+        app.dependency_overrides[get_current_user] = lambda: make_leader(
+            CLUB, DEPARTMENT_A
+        )
+        leader_response = TestClient(app).delete(f"/clubs/{CLUB}/members/{row.id}")
+
+        app.dependency_overrides[get_current_user] = lambda: make_admin(make_club().id)
+        other_club_response = TestClient(app).delete(f"/clubs/{CLUB}/members/{row.id}")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert leader_response.status_code == 403
+    assert leader_response.json()["detail"] == "Only club admins can manage membership"
+    assert other_club_response.status_code == 403
+
+
+def test_delete_endpoint_reports_manager_and_missing_members() -> None:
+    manager = make_record("Maya Chen", role="admin", account_id=uuid4())
+    app.dependency_overrides[get_current_user] = lambda: make_admin(CLUB)
+    app.dependency_overrides[get_member_service] = lambda: service_with(manager)
+    try:
+        client = TestClient(app)
+        blocked = client.delete(f"/clubs/{CLUB}/members/{manager.id}")
+        missing = client.delete(f"/clubs/{CLUB}/members/{uuid4()}")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert blocked.status_code == 409
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Member not found"

@@ -19,6 +19,21 @@ TABLE = "roster_members"
 COLUMNS = "id, club_id, department_id, account_id, full_name, email, joined_at"
 
 
+def _is_foreign_key_violation(exc: Exception) -> bool:
+    """Recognize an ON DELETE RESTRICT failure from Supabase/Postgres.
+
+    Args:
+        exc: Exception raised by the Supabase client.
+
+    Returns:
+        True when the exception is a foreign key violation.
+
+    """
+    if getattr(exc, "code", None) == "23503":
+        return True
+    return "foreign key constraint" in str(exc).lower()
+
+
 def _search_pattern(query: str) -> str:
     """Build an ``ILIKE`` pattern from a user search term.
 
@@ -43,6 +58,7 @@ class MemberRepository:
         repository = MemberRepository(db)
         page, total = repository.list_members(club_id, limit=20, offset=0)
         member = repository.get_member(club_id, member_id)
+        repository.delete_member(club_id, member_id)
 
     """
 
@@ -147,6 +163,42 @@ class MemberRepository:
 
         rows = self._to_records(data, "Could not load the member")
         return rows[0] if rows else None
+
+    def delete_member(self, club_id: str, member_id: str) -> bool:
+        """Delete one member from a club.
+
+        Args:
+            club_id: Id of the club that owns the member.
+            member_id: Id of the roster member to delete.
+
+        Raises:
+            MemberServiceError: 409 when event task assignments still
+                reference the member.
+            MemberServiceError: 500 when the delete fails unexpectedly.
+
+        Returns:
+            True when a row was deleted, False when no row was found.
+
+        """
+        try:
+            data: object = (
+                self.db.table(TABLE)
+                .delete()
+                .eq("club_id", club_id)
+                .eq("id", member_id)
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            if _is_foreign_key_violation(exc):
+                raise MemberServiceError(
+                    409, "Member is still assigned to event tasks"
+                ) from exc
+            raise MemberServiceError(500, "Could not delete the member") from exc
+
+        if not isinstance(data, list):
+            raise MemberServiceError(500, "Could not delete the member")
+        return len(data) > 0
 
     def _filters(
         self,

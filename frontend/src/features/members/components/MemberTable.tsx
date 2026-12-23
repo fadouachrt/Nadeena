@@ -1,12 +1,13 @@
 import { Table } from "../../../shared/ui";
 import type { TableColumn } from "../../../shared/ui";
 import type { Member } from "../types";
-import { MemberActionsButton } from "./MemberActionsButton";
+import { MemberActionsMenu } from "./MemberActionsMenu";
 
 export interface MemberTableProps {
   members: readonly Member[];
   loading?: boolean;
-  onMemberActions: (member: Member) => void;
+  showActions: boolean;
+  onDeleteMember: (member: Member) => void;
 }
 
 function Header({ children }: { children: string }) {
@@ -16,7 +17,7 @@ function Header({ children }: { children: string }) {
 }
 
 /** Desktop members table built on the shared Table component. */
-export function MemberTable({ members, loading = false, onMemberActions }: MemberTableProps) {
+export function MemberTable({ members, loading = false, showActions, onDeleteMember }: MemberTableProps) {
   const columns: readonly TableColumn<Member>[] = [
     {
       key: "member",
@@ -47,12 +48,18 @@ export function MemberTable({ members, loading = false, onMemberActions }: Membe
       header: <Header>Joined</Header>,
       cell: (member) => <span className="text-ui-text-muted">{member.joinedAt}</span>,
     },
-    {
-      key: "actions",
-      header: <span className="sr-only">Actions</span>,
-      align: "end",
-      cell: (member) => <MemberActionsButton member={member} onActions={onMemberActions} />,
-    },
+    ...(showActions
+      ? [
+          {
+            key: "actions",
+            header: <span className="sr-only">Actions</span>,
+            align: "end" as const,
+            cell: (member: Member) => (
+              <MemberActionsMenu member={member} onDelete={onDeleteMember} />
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (

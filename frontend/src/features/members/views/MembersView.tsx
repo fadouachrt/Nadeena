@@ -1,14 +1,12 @@
 import { Button, Input, Select } from "../../../shared/ui";
 import type { SelectOption } from "../../../shared/ui";
 import { MemberListRow } from "../components/MemberListRow";
-import { MemberStatCard } from "../components/MemberStatCard";
 import { MemberTable } from "../components/MemberTable";
 import { MembersPagination } from "../components/MembersPagination";
-import type { Member, MemberStat, MemberTab, MemberTabId } from "../types";
+import type { Member, MemberTab, MemberTabId } from "../types";
 
 export interface MembersViewProps {
   members: readonly Member[];
-  stats: readonly MemberStat[];
   tabs: readonly MemberTab[];
   activeTabId: MemberTabId;
   query: string;
@@ -17,6 +15,8 @@ export interface MembersViewProps {
   departmentOptions: readonly SelectOption[];
   roleOptions: readonly SelectOption[];
   showDepartmentFilter: boolean;
+  canManageMembers: boolean;
+  canManageRolePermissions: boolean;
   membersSummary: string;
   totalPages: number;
   currentPage: number;
@@ -28,10 +28,10 @@ export interface MembersViewProps {
   onTabChange: (tabId: MemberTabId) => void;
   onPageChange: (page: number) => void;
   onRetry: () => void;
+  onDeleteMember: (member: Member) => void;
   onExportDirectory: () => void;
   onInviteMembers: () => void;
   onManageRolePermissions: () => void;
-  onMemberActions: (member: Member) => void;
 }
 
 function DownloadIcon() {
@@ -84,10 +84,9 @@ function SearchIcon() {
 
 const filterFieldClassName = "w-[calc(50%-0.25rem)] sm:w-44";
 
-/** Members screen: header, total stat, tabs, toolbar, table/list from the API. */
+/** Members screen: header, tabs, toolbar, table/list from the API. */
 export function MembersView({
   members,
-  stats,
   tabs,
   activeTabId,
   query,
@@ -96,6 +95,8 @@ export function MembersView({
   departmentOptions,
   roleOptions,
   showDepartmentFilter,
+  canManageMembers,
+  canManageRolePermissions,
   membersSummary,
   totalPages,
   currentPage,
@@ -107,10 +108,10 @@ export function MembersView({
   onTabChange,
   onPageChange,
   onRetry,
+  onDeleteMember,
   onExportDirectory,
   onInviteMembers,
   onManageRolePermissions,
-  onMemberActions,
 }: MembersViewProps) {
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
 
@@ -144,13 +145,6 @@ export function MembersView({
           </Button>
         </div>
       </div>
-
-      {/* Stats */}
-      <section aria-label="Membership summary" className="grid grid-cols-1 gap-4 sm:max-w-md">
-        {stats.map((stat) => (
-          <MemberStatCard key={stat.id} stat={stat} />
-        ))}
-      </section>
 
       {/* Tabs + panel */}
       <div>
@@ -249,7 +243,8 @@ export function MembersView({
                     <MemberTable
                       members={members}
                       loading={loading}
-                      onMemberActions={onMemberActions}
+                      showActions={canManageMembers}
+                      onDeleteMember={onDeleteMember}
                     />
                   </div>
 
@@ -270,7 +265,8 @@ export function MembersView({
                         <MemberListRow
                           key={member.id}
                           member={member}
-                          onMemberActions={onMemberActions}
+                          showActions={canManageMembers}
+                          onDeleteMember={onDeleteMember}
                         />
                       ))}
                     </ul>
@@ -306,6 +302,7 @@ export function MembersView({
         <Button
           variant="secondary"
           onClick={onManageRolePermissions}
+          disabled={!canManageRolePermissions}
           className="w-full shrink-0 sm:w-auto"
         >
           Manage role permissions
