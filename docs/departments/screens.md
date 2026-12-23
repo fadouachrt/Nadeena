@@ -70,15 +70,17 @@ frontend/src/features/departments/
 │   ├── DepartmentCard.tsx              presentational department card + actions
 │   ├── DepartmentFormModal.tsx         create / edit department form dialog
 │   ├── DepartmentEventRow.tsx          kept for future event wiring
-│   ├── DepartmentMemberRow.tsx         kept for future member wiring
+│   ├── DepartmentMembersCard.tsx       read-only members preview on the detail page
 │   └── DepartmentStat.tsx              detail-page stat tile
 ├── controllers/
 │   ├── useDepartmentsController.ts     list, search, create/edit/delete state
-│   └── useDepartmentDetailController.ts
-│                                       load one department, edit/delete
+│   ├── useDepartmentDetailController.ts
+│   │                                   load one department, edit/delete
+│   └── useDepartmentMembersController.ts
+│                                       members preview (first 10) for the detail page
 ├── pages/
 │   ├── DepartmentsPage.tsx             connects list controller, view, dialogs
-│   └── DepartmentDetailPage.tsx        connects detail controller, view, dialogs
+│   └── DepartmentDetailPage.tsx        connects detail + members controllers, view, dialogs
 └── views/
     ├── DepartmentsView.tsx             departments list UI
     └── DepartmentDetailView.tsx        department detail UI
@@ -263,8 +265,17 @@ and is capped at 150 characters to match the backend schema.
 - For Admins: **Edit department** and **Delete department** buttons. For
   Leaders: a **Read-only view** badge instead.
 - Stat tiles for calendar color (hex + swatch) and creation date.
-- A note that department events and members will appear once those APIs are
-  connected.
+- A **Members** card (`DepartmentMembersCard`) previewing the first 10
+  members of the department (name, role, joined date; alphabetical, the
+  members API order) with a “Showing 10 of N” count — loaded by a separate
+  preview controller (`useDepartmentMembersController`, via the members
+  feature's `listMembers` with `department_id` + `limit=10`) so its
+  loading/error states stay inside the card. When there are more than 10,
+  a **View all members** button goes to
+  `/<club_id>/members?department_id=<id>`, which the members page applies
+  as its initial department filter. An empty department shows
+  “No members yet.”
+- A note that department events will appear once that API is connected.
 
 **Interactions:**
 
@@ -276,6 +287,9 @@ and is capped at 150 characters to match the backend schema.
   displayed department on success.
 - **Delete department** opens the delete confirmation; on success the controller
   shows a toast and navigates back to the list.
+- **View all members** (preview card footer, only when the department has
+  more than 10 members) navigates to the department-filtered members page.
+  The preview has no per-member actions (read-only summary).
 
 ### Create / edit modal
 
@@ -409,9 +423,10 @@ interface DepartmentPayload {
 }
 ```
 
-`DepartmentEvent` and `DepartmentMember` remain in `types.ts` for
-`DepartmentEventRow.tsx` and `DepartmentMemberRow.tsx`, which are not rendered
-until the events and members APIs are wired.
+`DepartmentEvent` remains in `types.ts` for `DepartmentEventRow.tsx`, which
+is not rendered until the events API is wired. The members preview reuses
+the members feature's `Member` type (via its `api.ts`) instead of a
+departments-local member shape.
 
 ## Styling and theme
 
@@ -420,7 +435,7 @@ until the events and members APIs are wired.
   `frontend/src/shared/ui/styles/tokens.css` (`bg-ui-*`, `text-ui-*`,
   `border-ui-*`, `rounded-ui-*`, `shadow-ui-*`), including `text-ui-danger` for
   destructive actions.
-- Shared UI components: `Button`, `Input`, `Field`, `Modal`, `useToast`.
+- Shared UI components: `Button`, `Input`, `Field`, `Modal`, `Table` (members preview), `useToast`.
 - Department accent color is data-driven (`style={{ backgroundColor: ... }}`
   for accent strips/dots/swatches only); it is not a UI theme token.
 - Page roots do not add outer gutters: `AppLayout.app-content` owns page
@@ -441,8 +456,10 @@ until the events and members APIs are wired.
 
 ## Current limitations
 
-- Events and members on the detail screen are not connected yet; their
-  components remain in `components/` for later wiring.
+- Events on the detail screen are not connected yet; `DepartmentEventRow`
+  remains in `components/` for later wiring. The members preview is
+  connected (read-only, first 10, alphabetical) and links to the full
+  members directory.
 - The backend exposes department/leader names only for search; it does not
   return leader names or member counts, so the cards show the color and
   creation date instead.
@@ -496,3 +513,9 @@ Manual checks (with backend and local Supabase running):
     read-only content (no edit/delete buttons, no `403`). Open
     `/<club_id>/departments` directly and confirm it redirects to the same
     page, and that opening another department's id redirects back to your own.
+13. On a department detail page, confirm the **Members** card shows the
+    first 10 members (name/role/joined), “Showing 10 of N” when N > 10,
+    and **View all members**, which lands on the members page already
+    filtered to this department. Stop the backend and reload: the
+    department error panel appears as before; with the backend up but
+    members failing, only the card shows its inline error + **Try again**.
