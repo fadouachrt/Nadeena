@@ -1,11 +1,16 @@
 import { Button, Modal } from "../../../shared/ui";
 import { DepartmentFormModal } from "../components/DepartmentFormModal";
 import { useDepartmentDetailController } from "../controllers/useDepartmentDetailController";
+import { useDepartmentMembersController } from "../controllers/useDepartmentMembersController";
 import { DepartmentDetailView } from "../views/DepartmentDetailView";
 
-/** Department detail page container: connects the controller to the view and dialogs. */
+/** Department detail page container: connects the controllers to the view and dialogs. */
 export function DepartmentDetailPage() {
   const controller = useDepartmentDetailController();
+  // Preview only once the department itself loaded; failures stay in the card.
+  const membersPreview = useDepartmentMembersController(
+    controller.department ? controller.departmentId : undefined,
+  );
 
   return (
     <>
@@ -16,6 +21,12 @@ export function DepartmentDetailPage() {
         notFound={controller.notFound}
         error={controller.error}
         canManage={controller.canManage}
+        previewMembers={membersPreview.members}
+        previewTotal={membersPreview.total}
+        previewLoading={membersPreview.loading}
+        previewError={membersPreview.error}
+        onRetryPreview={membersPreview.handleRetry}
+        onViewAllMembers={membersPreview.handleViewAllMembers}
         onBackToDepartments={controller.handleBackToDepartments}
         onRetry={controller.handleRetry}
         onEditDepartment={controller.handleEditDepartment}

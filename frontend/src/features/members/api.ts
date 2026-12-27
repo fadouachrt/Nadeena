@@ -1,0 +1,257 @@
+import { loadStoredAuth } from "../../app/session";
+import type { Member, MemberRole } from "./types";
+
+const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+
+/** Member as returned by the backend directory endpoints. */
+export interface MemberRow {
+  id: string;
+  club_id: string;
+  department_id: string | null;
+  department_name: string | null;
+  account_id: string | null;
+  full_name: string;
+  email: string | null;
+  role: MemberRole;
+  position: string | null;
+  joined_at: string;
+}
+
+/** Envelope returned by GET /clubs/{club_id}/members. */
+export interface MemberListRow {
+  items: MemberRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** One page of members in UI shape, with the matching total. */
+export interface MemberPage {
+  items: Member[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** Filters and slicing for the members list request. */
+export interface MemberListParams {
+  search?: string;
+  departmentId?: string;
+  role?: MemberRole;
+  limit?: number;
+  offset?: number;
+}
+
+/** Error returned by the members API, with the HTTP status kept for UI handling. */
+export class MemberApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "MemberApiError";
+    this.status = status;
+  }
+}
+
+const POSITION_LABELS: Record<string, string> = {
+  president: "President / Admin",
+  vice_president: "Vice President",
+  general_secretary: "General Secretary",
+  department_leader: "Department Leader",
+  co_manager: "Co-manager",
+};
+
+const ROLE_LABELS: Record<MemberRole, string> = {
+  admin: "Admin",
+  department_leader: "Department Leader",
+  member: "Member",
+};
+
+const joinedAtFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "2-digit",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** Format an ISO date (YYYY-MM-DD) as e.g. "Aug 24, 2025", without timezone drift. */
+function formatJoinedAt(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? isoDate : joinedAtFormatter.format(date);
+}
+
+/** Display label for a member: position when known, otherwise effective role. */
+function toRoleLabel(row: MemberRow): string {
+  if (row.position) {
+    return POSITION_LABELS[row.position] ?? row.position;
+  }
+  return ROLE_LABELS[row.role];
+}
+
+/** Map a backend row to the UI member shape. */
+export function toMember(row: MemberRow): Member {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    department: row.department_name,
+    role: toRoleLabel(row),
+    joinedAt: formatJoinedAt(row.joined_at),
+  };
+}
+
+function getAccessToken(): string {
+  return loadStoredAuth()?.session.access_token ?? "";
+}
+
+/** FastAPI sends { detail: "text" } or { detail: [ { msg: "..." } ] }. */
+function readError(body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item: unknown) => {
+        const message = (item as { msg?: unknown } | null)?.msg;
+        return typeof message === "string" ? message : "Invalid value";
+      })
+      .join(". ");
+  }
+  return "Something went wrong. Try again.";
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getAccessToken();
+  if (!token) {
+    throw new MemberApiError(
+      401,
+      "Your session has expired. Please sign in again.",
+    );
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: {
+        Accept: "application/json",
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        Authorization: `Bearer ${token}`,
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+  } catch {
+    throw new MemberApiError(
+      0,
+      "Cannot reach the server. Check your connection.",
+    );
+  }
+
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new MemberApiError(response.status, readError(body));
+  }
+  return body as T;
+}
+
+/** File format of a members export. */
+export type MemberExportFormat = "csv" | "pdf";
+
+/** A downloaded export file and its suggested filename. */
+export interface MemberExport {
+  blob: Blob;
+  filename: string;
+}
+
+function listSearchParams(params: MemberListParams): URLSearchParams {
+  const searchParams = new URLSearchParams();
+  const search = params.search?.trim();
+  if (search) {
+    searchParams.set("search", search);
+  }
+  if (params.departmentId) {
+    searchParams.set("department_id", params.departmentId);
+  }
+  if (params.role) {
+    searchParams.set("role", params.role);
+  }
+  if (params.limit !== undefined) {
+    searchParams.set("limit", String(params.limit));
+  }
+  if (params.offset !== undefined) {
+    searchParams.set("offset", String(params.offset));
+  }
+  return searchParams;
+}
+
+async function requestFile(path: string): Promise<MemberExport> {
+  const token = getAccessToken();
+  if (!token) {
+    throw new MemberApiError(401, "Your session has expired. Please sign in again.");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    throw new MemberApiError(0, "Cannot reach the server. Check your connection.");
+  }
+
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    throw new MemberApiError(response.status, readError(body));
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? null;
+  return { blob: await response.blob(), filename: filename ?? "" };
+}
+
+/** List one page of members in a club, optionally filtered and sliced server-side. */
+export async function listMembers(
+  clubId: string,
+  params: MemberListParams = {},
+): Promise<MemberPage> {
+  const searchParams = listSearchParams(params);
+  const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : "";
+  const page = await request<MemberListRow>(
+    `/clubs/${encodeURIComponent(clubId)}/members${suffix}`,
+  );
+  return {
+    items: page.items.map(toMember),
+    total: page.total,
+    limit: page.limit,
+    offset: page.offset,
+  };
+}
+
+/** Export the members matching the filters as a CSV or PDF download. */
+export async function exportMembers(
+  clubId: string,
+  params: MemberListParams & { format: MemberExportFormat },
+): Promise<MemberExport> {
+  const searchParams = listSearchParams(params);
+  searchParams.set("format", params.format);
+  const result = await requestFile(
+    `/clubs/${encodeURIComponent(clubId)}/members/export?${searchParams.toString()}`,
+  );
+  const fallback = `members-${new Date().toISOString().slice(0, 10)}.${params.format}`;
+  return { blob: result.blob, filename: result.filename || fallback };
+}
+
+/** Delete a member from a club (Admin only; 409 when the member has an account or task assignments). */
+export async function deleteMember(clubId: string, memberId: string): Promise<void> {
+  await request<void>(
+    `/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE" },
+  );
+}
+
+/** Load one member in a club (404 when missing or outside the caller's scope). */
+export async function getMember(clubId: string, memberId: string): Promise<Member> {
+  const row = await request<MemberRow>(
+    `/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(memberId)}`,
+  );
+  return toMember(row);
+}
