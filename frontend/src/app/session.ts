@@ -39,11 +39,13 @@ export interface ShellProfile {
 
 /**
  * Fake account for development, same defaults as the P1-01 StubContextProvider.
- * In development, add `?as=admin` to the address to see the Admin shell.
+ * In development, add `?as=admin` to the address to see the Admin shell, or `?as=anonymous`
+ * to see what happens when nobody is signed in (returns null).
  */
-export function getDevAccount(): ShellAccount {
-  const asAdmin = import.meta.env.DEV && new URLSearchParams(window.location.search).get("as") === "admin";
-  return asAdmin
+export function getDevAccount(): ShellAccount | null {
+  const as = import.meta.env.DEV ? new URLSearchParams(window.location.search).get("as") : null;
+  if (as === "anonymous") return null;
+  return as === "admin"
     ? { role: "admin", club_id: "club-1", department_id: null }
     : { role: "department_leader", club_id: "club-1", department_id: "dept-1" };
 }

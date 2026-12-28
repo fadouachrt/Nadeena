@@ -51,7 +51,10 @@ export interface AppLayoutProps {
   user?: { name: string; subtitle?: string };
   /** Extra content at the end of the top bar. */
   topbarEnd?: ReactNode;
+  /** Texts of the layout, for translations. */
   labels?: Partial<AppLayoutLabels>;
+  /** Text direction of the page ("ltr" or "rtl"). Defaults to the <html> dir attribute. */
+  dir?: "ltr" | "rtl";
   /** The page. */
   children: ReactNode;
 }
@@ -70,6 +73,7 @@ export function AppLayout({
   user,
   topbarEnd,
   labels,
+  dir,
   children,
 }: AppLayoutProps) {
   const text = { ...DEFAULT_LABELS, ...labels };
@@ -110,7 +114,7 @@ export function AppLayout({
   }, []);
 
   return (
-    <div className="app-layout">
+    <div className="app-layout" dir={dir}>
       <a className="app-skip-link" href="#main-content">
         {text.skipLink}
       </a>
