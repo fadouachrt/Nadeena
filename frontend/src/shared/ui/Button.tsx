@@ -17,6 +17,8 @@ export interface ButtonProps extends ComponentProps<"button"> {
   size?: ButtonSize;
   /** Shows a spinner and blocks clicks. The children stay visible. Default: false. */
   loading?: boolean;
+  /** Makes the button as wide as its container (for example the main button of a form). Default: false. */
+  fullWidth?: boolean;
 }
 
 /**
@@ -67,7 +69,7 @@ function Spinner() {
  * Reusable button.
  *
  * Styling is done with CSS class names (the stylesheet comes later):
- *   ui-btn  ui-btn--{variant}  ui-btn--{size}  [ui-btn--loading]
+ *   ui-btn  ui-btn--{variant}  ui-btn--{size}  [ui-btn--block]  [ui-btn--loading]
  *
  * Example:
  *   <Button variant="danger" size="sm" onClick={handleDelete}>Delete</Button>
@@ -77,6 +79,7 @@ export function Button({
   variant = "primary",
   size = "md",
   loading = false,
+  fullWidth = false,
   disabled = false,
   type = "button",
   className,
@@ -87,6 +90,7 @@ export function Button({
     "ui-btn",
     `ui-btn--${variant}`,
     `ui-btn--${size}`,
+    fullWidth ? "ui-btn--block" : "",
     loading ? "ui-btn--loading" : "",
     className ?? "",
   ]

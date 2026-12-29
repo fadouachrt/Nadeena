@@ -1,24 +1,17 @@
-/* StatusBadge — classes: ui-badge, ui-badge--{tone} */
+/*
+ * StatusBadge — classes: ui-badge, ui-badge--{tone}
+ * Design: small rounded rectangle (not a pill), 11px semibold text, tinted background.
+ */
 
 .ui-badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--ui-space-2);
-  padding: 0.125rem var(--ui-space-3);
-  border-radius: 999px;
-  font-size: var(--ui-text-sm);
+  padding: 0.1875rem var(--ui-space-2);
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-text-xs);
   font-weight: 600;
   line-height: 1.4;
   white-space: nowrap;
-}
-
-/* The dot repeats the tone, but the text label always carries the meaning */
-.ui-badge::before {
-  content: "";
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .ui-badge--neutral { background: var(--ui-tone-neutral-bg); color: var(--ui-tone-neutral-fg); }

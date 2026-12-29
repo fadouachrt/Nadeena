@@ -1,4 +1,8 @@
-/* Button — classes: ui-btn, ui-btn--{variant}, ui-btn--{size}, ui-btn--loading */
+/*
+ * Button — classes: ui-btn, ui-btn--{variant}, ui-btn--{size}, ui-btn--block, ui-btn--loading
+ * Design: primary = indigo, secondary = white with border, danger = light red fill with red
+ * text, disabled/loading = light grey fill. Heights 32 / 40 / 48px, 8px radius.
+ */
 
 .ui-btn {
   display: inline-flex;
@@ -13,7 +17,7 @@
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s, border-color 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
 .ui-btn:focus-visible {
@@ -22,25 +26,34 @@
 }
 
 /* Sizes */
-.ui-btn--sm { min-height: 2rem;   padding-inline: var(--ui-space-3); font-size: var(--ui-text-sm); }
-.ui-btn--md { min-height: 2.5rem; padding-inline: var(--ui-space-4); font-size: var(--ui-text-md); }
-.ui-btn--lg { min-height: 3rem;   padding-inline: var(--ui-space-5); font-size: var(--ui-text-lg); }
+.ui-btn--sm { min-height: var(--ui-control-sm); padding-inline: var(--ui-space-3); font-size: var(--ui-text-label); }
+.ui-btn--md { min-height: var(--ui-control-md); padding-inline: var(--ui-space-4); font-size: var(--ui-text-md); }
+.ui-btn--lg { min-height: var(--ui-control-lg); padding-inline: var(--ui-space-5); font-size: var(--ui-text-md); }
+
+/* Full width (for example the main button of a form) */
+.ui-btn--block { display: flex; width: 100%; }
 
 /* Variants */
 .ui-btn--primary { background: var(--ui-primary); color: var(--ui-primary-contrast); }
 .ui-btn--primary:hover:not(:disabled) { background: var(--ui-primary-hover); }
 
-.ui-btn--secondary { background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border-strong); }
-.ui-btn--secondary:hover:not(:disabled) { background: var(--ui-surface-2); }
+.ui-btn--secondary { background: var(--ui-surface); color: var(--ui-text); border-color: var(--ui-border); }
+.ui-btn--secondary:hover:not(:disabled) { background: var(--ui-surface-2); border-color: var(--ui-border-strong); }
 
-.ui-btn--danger { background: var(--ui-danger); color: var(--ui-danger-contrast); }
-.ui-btn--danger:hover:not(:disabled) { background: var(--ui-danger-hover); }
+.ui-btn--danger { background: var(--ui-danger-tint); color: var(--ui-danger-text); }
+.ui-btn--danger:hover:not(:disabled) { background: var(--ui-danger-tint-hover); color: var(--ui-danger-text-hover); }
 
 .ui-btn--ghost { background: transparent; color: var(--ui-text); }
 .ui-btn--ghost:hover:not(:disabled) { background: var(--ui-surface-2); }
 
-/* States */
-.ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.ui-btn--loading:disabled { opacity: 0.85; cursor: progress; }
+/* States: disabled and loading both use the grey fill of the design */
+.ui-btn:disabled {
+  background: var(--ui-disabled-bg);
+  border-color: transparent;
+  color: var(--ui-disabled-text);
+  cursor: not-allowed;
+}
+.ui-btn--ghost:disabled { background: transparent; }
+.ui-btn--loading:disabled { cursor: progress; }
 
 .ui-btn__spinner { flex: none; }

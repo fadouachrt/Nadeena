@@ -26,7 +26,12 @@ The kit needs two things in `src/main.tsx` (already done):
 
 `<ToastProvider>` must wrap the part of the app that shows toasts (it wraps the whole app in `App.tsx`).
 
-No external library is used: only React.
+No external library is used: only React. The font (Inter) is a file in `frontend/public/fonts/`
+(not an npm package), loaded by `shared/ui/styles/fonts.css`.
+
+**Design reference:** the look follows the approved design "UI kit · reusable primitives"
+(colours, 28/20/14/12/11 type scale, 8px controls, 12px cards). See
+[Design reference and differences](#design-reference-and-differences).
 
 ## Demo page
 
@@ -60,11 +65,17 @@ All components accept the native attributes of the element they wrap
 | `variant` | `"primary" \| "secondary" \| "danger" \| "ghost"` | `"primary"` | Visual style. |
 | `size` | `"sm" \| "md" \| "lg"` | `"md"` | Size. |
 | `loading` | `boolean` | `false` | Shows a spinner, blocks clicks and form submission, keeps the children visible, sets `aria-busy`. |
+| `fullWidth` | `boolean` | `false` | Makes the button as wide as its container. |
 | `disabled` | `boolean` | `false` | Native disabled state. |
 | `type` | `"button" \| "submit" \| "reset"` | `"button"` | Prevents accidental form submits: write `type="submit"` explicitly. |
 
 Plus every native `<button>` attribute (`onClick`, `className`, `aria-label`, `ref`, ...).
 Icon-only buttons need an `aria-label`.
+
+Look (from the design): `primary` is indigo with white text; `secondary` is white with a light
+border; `danger` is a light red fill with red text (not a solid red); `ghost` has no background.
+`disabled` and `loading` both use the light grey fill of the design. Heights: `sm` 32px,
+`md` 40px, `lg` 48px; radius 8px. An icon can be placed before the text inside the children.
 
 ### Input
 
@@ -83,6 +94,9 @@ Icon-only buttons need an `aria-label`.
 
 Plus every native `<input>` attribute (`type`, `value`, `onChange`, `placeholder`, `disabled`, ...).
 An `id` is generated automatically if you do not pass one.
+
+Look (from the design): 44px high, 1px light border, 8px radius; a 2px indigo border when focused;
+a red border and a red message on error; a light grey fill when disabled. `Select` looks the same.
 
 ### Select
 
@@ -192,41 +206,61 @@ Errors and warnings are announced to screen readers as alerts, the others polite
 
 ### StatusBadge
 
-The status values come from the database enums in `supabase/migrations/001_create_types.sql`.
+The values come from the database enums in `supabase/migrations/001_create_types.sql`
+(`event_status`, `task_status`, `account_role`); the look comes from the design.
 
 ```tsx
 <StatusBadge kind="event" status="approved" />
 <StatusBadge kind="task" status="in_progress" />
+<StatusBadge kind="role" status="department_leader" />
 <StatusBadge kind="event" status="approved" label={t("approved")} />  // translated label
 ```
 
 | Prop | Type | Description |
 | --- | --- | --- |
-| `kind` | `"event" \| "task"` | Which enum the status belongs to. |
-| `status` | `EventStatus` (for `"event"`) or `TaskStatus` (for `"task"`) | TypeScript rejects a status that does not belong to the kind. |
+| `kind` | `"event" \| "task" \| "role"` | Which enum the value belongs to. |
+| `status` | `EventStatus`, `TaskStatus` or `RoleBadge` (depending on `kind`) | TypeScript rejects a value that does not belong to the kind. |
 | `label` | `ReactNode` | Replaces the default English label (for translations). |
 
-| `event_status` | Label | Tone | | `task_status` | Label | Tone |
-| --- | --- | --- | --- | --- | --- | --- |
-| `suggested` | Suggested | warning | | `not_started` | Not started | neutral |
-| `approved` | Approved | info | | `in_progress` | In progress | accent |
-| `rejected` | Rejected | danger | | `done` | Done | success |
-| `in_progress` | In progress | accent | | | | |
-| `finished` | Finished | success | | | | |
-| `cancelled` | Cancelled | neutral | | | | |
+| `event_status` | Label | Tone | | `task_status` | Label | Tone | | role | Label | Tone |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `suggested` | Suggested | warning | | `not_started` | To Do | neutral | | `admin` | Admin | accent |
+| `approved` | Approved | success | | `in_progress` | In Progress | accent | | `department_leader` | Department leader | accent |
+| `rejected` | Rejected | danger | | `done` | Completed | success | | `member` | Member | neutral |
+| `in_progress` | In progress | accent | | | | | | | | |
+| `finished` | Finished | neutral | | | | | | | | |
+| `cancelled` | Cancelled | neutral | | | | | | | | |
 
-The text always says the status; colour only reinforces it. An unknown value (for
-example a new enum value added in the database) is shown in neutral with its raw
-name instead of crashing. Constants: `EVENT_STATUSES`, `TASK_STATUSES`
-(exported from `shared/ui`). If an enum changes in a migration, update
-`shared/ui/statuses.ts`.
+Tones: `neutral` (grey), `accent` (indigo), `success` (green), `warning` (amber), `danger` (red).
+A badge is a small rounded rectangle with 11px semibold text. The text always says the status;
+colour only reinforces it. An unknown value (for example a new enum value added in the database)
+is shown in neutral with its raw name instead of crashing. Constants: `EVENT_STATUSES`,
+`TASK_STATUSES`, `ROLE_BADGES` (exported from `shared/ui`). If an enum changes in a migration,
+update `shared/ui/statuses.ts`.
 
 ## Themes and design tokens
 
-- Colours, spacing, radius, fonts and layers are CSS variables named `--ui-*` in
+- Colours, type sizes, spacing, radii and layers are CSS variables named `--ui-*` in
   `shared/ui/styles/tokens.css`. Use them in your own CSS (`color: var(--ui-text-muted)`)
-  instead of writing colour values, and your feature follows the theme automatically.
-- Light is the default; dark is `<html data-theme="dark">`. Use the hook to read or change it:
+  instead of writing values, and your feature follows the theme automatically.
+- Main tokens (light theme, from the design):
+
+  | Token | Value | Use |
+  | --- | --- | --- |
+  | `--ui-primary` / `--ui-primary-tint` | `#5355D9` / `#EFEFFE` | actions, active menu item, role badges |
+  | `--ui-bg` / `--ui-surface` | `#F6F7FB` / `#FFFFFF` | page background ("Canvas") / cards, inputs |
+  | `--ui-text` / `--ui-text-muted` | `#202536` / `#62697A` | text |
+  | `--ui-border` | `#E7EAF1` | borders |
+  | `--ui-success`, `--ui-warning`, `--ui-danger` | `#218365`, `#AC701A`, `#CC4B58` | fills, borders, icons (with `-tint` backgrounds) |
+  | `--ui-text-xl` … `--ui-text-xs` | 28 / 20 / 14 (`md`, body) / 13 (`label`) / 12 (`sm`) / 11px (`xs`) | type scale |
+  | `--ui-radius-md` / `--ui-radius-lg` | 8px / 12px | controls / cards |
+
+- **Text colours use the `-text` tokens** (`--ui-danger-text`, `--ui-success-text`,
+  `--ui-warning-text`, `--ui-text-muted`): they are a few percent darker than the swatches of the
+  design so that text reaches the WCAG AA contrast of 4.5:1. Use the plain tokens for fills,
+  borders and icons only.
+- Light is the default; dark is `<html data-theme="dark">`. The design only shows the light
+  theme, so the dark palette is derived from the same hues. Use the hook to read or change it:
 
   ```tsx
   const { theme, setTheme, toggleTheme } = useTheme(); // theme: "light" | "dark"
@@ -235,11 +269,34 @@ name instead of crashing. Constants: `EVENT_STATUSES`, `TASK_STATUSES`
   The choice is saved in `localStorage` (`nadeena.theme`). The database also has
   `users.theme`; the Settings feature is responsible for saving the choice there
   (`applyTheme(user.theme)` applies it).
+- **Font:** Inter, self-hosted (`public/fonts/inter-latin-wght-normal.woff2`, SIL Open Font
+  License). It covers English and French. Arabic text uses the fallback fonts of `--ui-font`
+  until the language feature adds an Arabic font.
 - **Department colours are not part of the kit.** They come from the database
   (`departments.calendar_color`); pass them to your own elements, for example
   `style={{ backgroundColor: department.calendar_color }}`.
 - The CSS uses logical properties (`margin-inline-start`, `inset-inline-end`, ...),
   so the components already mirror correctly when a page is right-to-left.
+
+## Design reference and differences
+
+The kit follows the "UI kit · reusable primitives" design. What is **not** taken directly from it:
+
+- **Derived, no design exists:** Modal (card style: 12px radius, 24px padding, 20px title), Table
+  (taken from the members directory screen: uppercase 11px muted headers, 1px row lines), Toast
+  (the design's "Notification" card: tinted background + round icon; the success and warning tints
+  are derived from the palette), the dark theme, and the sort arrows.
+- **Design items that are not in this kit** (they belong to other tasks): search field with icon,
+  menu item (P3-03), stat card (dashboards, P3-06), task card, notification list, member row, avatar
+  initials, tabs, pagination.
+- **Design vs database:** the design's task board has four columns ("To Do, In Progress,
+  **Under Review**, Completed") and priority badges (High/Medium/Low), but `task_status` has only
+  `not_started`, `in_progress`, `done` and tasks have no priority column. The kit follows the
+  database; the design's labels are used for the three existing values. The design also writes
+  "Admin / President"; the role badge for `admin` says "Admin".
+- **Input borders:** the design's light border (`#E7EAF1`) has a contrast of about 1.2:1 against
+  white, below the 3:1 WCAG recommends for field boundaries. It is kept to match the design; the
+  focused field gets a clear 2px indigo border.
 
 ## Accessibility
 
@@ -249,7 +306,7 @@ name instead of crashing. Constants: `EVENT_STATUSES`, `TASK_STATUSES`
 - Tables use real `<table>`, `<th scope="col">`, `<caption>` and `aria-sort`.
 - The modal is a native `<dialog>` (focus trap, Esc, inert background) with an accessible name.
 - Toasts live in a labelled region and use `role="alert"` (error, warning) or `role="status"` (success, info).
-- Colours were chosen for readable contrast in both themes and are never the only signal.
+- Text colours reach 4.5:1 in both themes (checked on every text/background token pair); colour is never the only signal.
 
 ## Adding or changing a component
 

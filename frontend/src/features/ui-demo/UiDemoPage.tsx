@@ -5,6 +5,7 @@ import {
   EVENT_STATUSES,
   Input,
   Modal,
+  ROLE_BADGES,
   Select,
   StatusBadge,
   TASK_STATUSES,
@@ -118,12 +119,28 @@ export default function UiDemoPage() {
           <Button size="md">Medium</Button>
           <Button size="lg">Large</Button>
         </div>
+        <h3>With an icon, and full width</h3>
+        <div className="ui-demo__stack">
+          <div className="ui-demo__row">
+            <Button>
+              <span aria-hidden="true">+</span> Add member
+            </Button>
+            <Button variant="secondary">Cancel</Button>
+            <Button variant="danger">Delete</Button>
+          </div>
+          <Button fullWidth size="lg">
+            Full width, large
+          </Button>
+        </div>
         <h3>States</h3>
         <div className="ui-demo__row">
           <Button disabled>Disabled</Button>
           <Button loading>Loading</Button>
           <Button variant="secondary" loading>
             Loading
+          </Button>
+          <Button variant="secondary" disabled>
+            Disabled secondary
           </Button>
           <Button loading={saving} onClick={simulateSave}>
             Click to simulate a save
@@ -275,6 +292,12 @@ export default function UiDemoPage() {
         <div className="ui-demo__row">
           {TASK_STATUSES.map((status) => (
             <StatusBadge key={status} kind="task" status={status} />
+          ))}
+        </div>
+        <h3>Roles</h3>
+        <div className="ui-demo__row">
+          {ROLE_BADGES.map((role) => (
+            <StatusBadge key={role} kind="role" status={role} />
           ))}
         </div>
         <h3>Custom (translated) label</h3>

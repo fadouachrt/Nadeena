@@ -30,8 +30,8 @@ export type { ToastApi, ToastOptions, ToastTone } from "./toastContext";
 
 export { StatusBadge } from "./StatusBadge";
 export type { StatusBadgeProps } from "./StatusBadge";
-export { EVENT_STATUSES, TASK_STATUSES } from "./statuses";
-export type { BadgeTone, EventStatus, TaskStatus } from "./statuses";
+export { EVENT_STATUSES, ROLE_BADGES, TASK_STATUSES } from "./statuses";
+export type { BadgeTone, EventStatus, RoleBadge, TaskStatus } from "./statuses";
 
 export { useTheme } from "./useTheme";
 export { applyTheme, getTheme, initTheme } from "./theme";

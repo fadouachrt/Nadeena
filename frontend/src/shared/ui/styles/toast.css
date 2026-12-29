@@ -1,4 +1,9 @@
-/* Toast — classes: ui-toast-viewport, ui-toast, ui-toast--{tone} */
+/*
+ * Toast — classes: ui-toast-viewport, ui-toast, ui-toast--{tone}
+ * Follows the design's "Notification" card: 12px radius, tinted background (indigo for
+ * information, red for errors), a round icon, a bold title and a smaller message.
+ * Success and warning tints are derived from the same palette.
+ */
 
 .ui-toast-viewport {
   position: fixed;
@@ -17,19 +22,18 @@
   align-items: flex-start;
   gap: var(--ui-space-3);
   padding: var(--ui-space-3) var(--ui-space-4);
-  border: 1px solid var(--ui-border);
-  border-inline-start-width: 4px;
-  border-radius: var(--ui-radius-md);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-lg);
   background: var(--ui-surface);
   color: var(--ui-text);
   box-shadow: var(--ui-shadow-lg);
   pointer-events: auto;
 }
 
-.ui-toast--success { border-inline-start-color: var(--ui-tone-success-fg); }
-.ui-toast--error   { border-inline-start-color: var(--ui-tone-danger-fg); }
-.ui-toast--warning { border-inline-start-color: var(--ui-tone-warning-fg); }
-.ui-toast--info    { border-inline-start-color: var(--ui-tone-info-fg); }
+.ui-toast--info    { background: var(--ui-primary-tint); border-color: var(--ui-primary-tint); }
+.ui-toast--success { background: var(--ui-success-tint); border-color: var(--ui-success-tint); }
+.ui-toast--warning { background: var(--ui-warning-tint); border-color: var(--ui-warning-tint); }
+.ui-toast--error   { background: var(--ui-danger-tint);  border-color: var(--ui-danger-tint); }
 
 .ui-toast__icon {
   flex: none;
@@ -37,17 +41,18 @@
   place-items: center;
   width: 1.5rem;
   height: 1.5rem;
+  border: 1.5px solid currentColor;
   border-radius: 50%;
-  font-size: 0.8rem;
+  font-size: var(--ui-text-sm);
   font-weight: 700;
 }
 
-.ui-toast--success .ui-toast__icon { background: var(--ui-tone-success-bg); color: var(--ui-tone-success-fg); }
-.ui-toast--error .ui-toast__icon   { background: var(--ui-tone-danger-bg);  color: var(--ui-tone-danger-fg); }
-.ui-toast--warning .ui-toast__icon { background: var(--ui-tone-warning-bg); color: var(--ui-tone-warning-fg); }
-.ui-toast--info .ui-toast__icon    { background: var(--ui-tone-info-bg);    color: var(--ui-tone-info-fg); }
+.ui-toast--info .ui-toast__icon    { color: var(--ui-primary); }
+.ui-toast--success .ui-toast__icon { color: var(--ui-success-text); }
+.ui-toast--warning .ui-toast__icon { color: var(--ui-warning-text); }
+.ui-toast--error .ui-toast__icon   { color: var(--ui-danger-text); }
 
-.ui-toast__content { flex: 1; min-width: 0; font-size: var(--ui-text-sm); }
+.ui-toast__content { flex: 1; min-width: 0; font-size: var(--ui-text-md); }
 .ui-toast__title { margin: 0 0 var(--ui-space-1); font-weight: 700; }
 .ui-toast__message { margin: 0; overflow-wrap: anywhere; }
 

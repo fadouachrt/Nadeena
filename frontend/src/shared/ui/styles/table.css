@@ -1,4 +1,8 @@
-/* Table — classes: ui-table-wrap, ui-table, ui-table__* */
+/*
+ * Table — classes: ui-table-wrap, ui-table, ui-table__*
+ * Design (members directory): white card with 12px radius, small uppercase muted column
+ * headers, rows separated by a 1px line, 14px cell text.
+ */
 
 .ui-table-wrap {
   overflow-x: auto;
@@ -15,14 +19,15 @@
 .ui-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--ui-text-sm);
+  font-size: var(--ui-text-md);
+  color: var(--ui-text);
 }
 
 .ui-table__caption {
-  padding: var(--ui-space-3) var(--ui-space-4);
+  padding: var(--ui-space-4) var(--ui-space-5);
   text-align: start;
-  font-weight: 600;
-  color: var(--ui-text);
+  font-size: var(--ui-text-md);
+  font-weight: 700;
 }
 
 .ui-table__caption--hidden {
@@ -43,9 +48,11 @@
 }
 
 .ui-table thead th {
-  background: var(--ui-surface-2);
   color: var(--ui-text-muted);
+  font-size: var(--ui-text-xs);
   font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -65,6 +72,8 @@
   color: inherit;
   font: inherit;
   font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
   cursor: pointer;
 }
 
@@ -74,9 +83,9 @@
   border-radius: var(--ui-radius-sm);
 }
 
-.ui-table__sort-icon { font-size: 0.75em; opacity: 0.5; }
+.ui-table__sort-icon { font-size: 0.85em; opacity: 0.6; }
 .ui-table th[aria-sort="ascending"] .ui-table__sort-icon,
-.ui-table th[aria-sort="descending"] .ui-table__sort-icon { opacity: 1; color: var(--ui-text); }
+.ui-table th[aria-sort="descending"] .ui-table__sort-icon { opacity: 1; color: var(--ui-primary); }
 
 .ui-table__message {
   padding: var(--ui-space-6) var(--ui-space-4) !important;
