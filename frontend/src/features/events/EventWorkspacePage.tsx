@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import { Link } from "../../app/router/Link";
+import { useParams } from "../../app/router/useRouter";
 import { getDevAccount } from "../../app/session";
 import { Button } from "../../shared/ui/Button";
 import { Field } from "../../shared/ui/Field";
@@ -7,44 +9,60 @@ import { Input } from "../../shared/ui/Input";
 import { Modal } from "../../shared/ui/Modal";
 import { Select } from "../../shared/ui/Select";
 import { StatusBadge } from "../../shared/ui/StatusBadge";
-import { TASK_STATUSES, TASK_STATUS_META } from "../../shared/ui/statuses";
+import { EVENT_STATUS_META, TASK_STATUSES, TASK_STATUS_META } from "../../shared/ui/statuses";
 import type { TaskStatus } from "../../shared/ui/statuses";
+import { Table } from "../../shared/ui/Table";
+import type { TableColumn } from "../../shared/ui/Table";
 import { useToast } from "../../shared/ui/useToast";
-import { assignMember, createTask, getEvent, listMembers, listTasks, setTaskStatus } from "./api";
-import type { EventDetail, Member, TaskRow } from "./api";
-import { formatDate } from "./shared";
+import {
+  assignMember,
+  createTask,
+  getEvent,
+  listMembers,
+  listTasks,
+  setTaskStatus,
+  transitionEvent,
+} from "./api";
+import type { EventAction, EventDetail, Member, TaskRow } from "./api";
+import { DepartmentCell, formatDate } from "./shared";
+import "./events.css";
 
 const STATUS_OPTIONS = TASK_STATUSES.map((s) => ({ value: s, label: TASK_STATUS_META[s].label }));
-
-/**
- * TEMPORARY: reads the event id from the address (/<club_id>/events/<event_id>).
- * Replace it with the router's own parameter hook when you know it.
- */
-function getEventIdFromPath(): string {
-  const match = window.location.pathname.match(/\/events\/([^/]+)\/?$/);
-  return match ? decodeURIComponent(match[1]) : "";
-}
-
 const messageOf = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 0 || !parts[0]) return "M";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 /**
- * P2-07 - Event workspace with a task board (Not started, In progress, Done).
- * An Admin or the organizing Leader can add tasks, assign roster members and
- * move tasks between the three statuses.
+ * Desktop Event Workspace & Task Board (Figma: Administrator · Tasks & Projects p2 + Kanban).
+ * Supports lifecycle transitions, task progress summary, Board/List tabs, search,
+ * member assignment, and status progression.
  */
 export default function EventWorkspacePage() {
   // TEMPORARY: development account. Replace with the real account after login exists.
   const [account] = useState(getDevAccount);
-  const [eventId] = useState(getEventIdFromPath);
+  const params = useParams();
+  const eventId = params.event_id ?? "";
   const toast = useToast();
 
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [tasks, setTasks] = useState<TaskRow[]>([]);
-  // null = the members list is not available yet (P1-06), so assigning is hidden
   const [members, setMembers] = useState<Member[] | null>(null);
   const [loading, setLoading] = useState(Boolean(eventId));
   const [error, setError] = useState(eventId ? "" : "No event selected.");
+  const [tasksError, setTasksError] = useState("");
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"reject" | "cancel" | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [viewMode, setViewMode] = useState<"board" | "list">("board");
+  const [taskSearch, setTaskSearch] = useState("");
+  const [assigneeFilter, setAssigneeFilter] = useState("");
 
   const [adding, setAdding] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -52,15 +70,46 @@ export default function EventWorkspacePage() {
   const [titleError, setTitleError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const loadWorkspace = useCallback(() => {
+    setReloadKey((k) => k + 1);
+  }, []);
+
   useEffect(() => {
     if (!eventId) return;
     let cancelled = false;
+    setLoading(true);
+    setError("");
+    setTasksError("");
 
-    Promise.all([getEvent(account.club_id, eventId), listTasks(account.club_id, eventId)])
-      .then(([ev, ts]) => {
+    getEvent(account.club_id, eventId)
+      .then(async (ev) => {
         if (cancelled) return;
         setEvent(ev);
-        setTasks(ts);
+
+        const userCanManage =
+          account.role === "admin" ||
+          (account.role === "department_leader" &&
+            account.department_id !== null &&
+            account.department_id === ev.department_id);
+
+        if (userCanManage) {
+          try {
+            const ts = await listTasks(account.club_id, eventId);
+            if (!cancelled) setTasks(ts);
+          } catch (e: unknown) {
+            if (!cancelled) setTasksError(messageOf(e, "Could not load tasks."));
+          }
+
+          listMembers(account.club_id)
+            .then((list) => {
+              if (!cancelled) setMembers(list);
+            })
+            .catch(() => {
+              /* members list not ready: the board works without assigning */
+            });
+        } else {
+          setTasks([]);
+        }
       })
       .catch((e: unknown) => {
         if (!cancelled) setError(messageOf(e, "Cannot reach the server."));
@@ -69,37 +118,72 @@ export default function EventWorkspacePage() {
         if (!cancelled) setLoading(false);
       });
 
-    listMembers(account.club_id)
-      .then((list) => {
-        if (!cancelled) setMembers(list);
-      })
-      .catch(() => {
-        /* members list not ready: the board works without assigning */
-      });
-
     return () => {
       cancelled = true;
     };
-  }, [account.club_id, eventId]);
+  }, [account.club_id, account.department_id, account.role, eventId, reloadKey]);
 
   const canManage =
     event !== null &&
     (account.role === "admin" ||
-      (account.role === "department_leader" && account.department_id === event.department_id));
+      (account.role === "department_leader" &&
+        account.department_id !== null &&
+        account.department_id === event.department_id));
 
-  const memberName = (id: string) => members?.find((m) => m.id === id)?.full_name ?? "Member";
+  const isClosed = event !== null && (event.status === "rejected" || event.status === "cancelled");
+
+  const memberName = useCallback(
+    (id: string) => members?.find((m) => m.id === id)?.full_name ?? "Member",
+    [members],
+  );
+
+  const filteredTasks = useMemo(() => {
+    const q = taskSearch.trim().toLowerCase();
+    return tasks.filter((t) => {
+      if (assigneeFilter && !t.assignee_ids.includes(assigneeFilter)) return false;
+      if (q) {
+        const matchTitle = t.title.toLowerCase().includes(q);
+        const matchDesc = (t.description ?? "").toLowerCase().includes(q);
+        if (!matchTitle && !matchDesc) return false;
+      }
+      return true;
+    });
+  }, [tasks, taskSearch, assigneeFilter]);
+
+  const doneCount = useMemo(() => tasks.filter((t) => t.status === "done").length, [tasks]);
+  const completionPct = tasks.length === 0 ? 0 : Math.round((doneCount / tasks.length) * 100);
+
+  async function runLifecycleAction(action: EventAction) {
+    if (!event) return;
+    setLifecycleBusy(true);
+    try {
+      const updated = await transitionEvent(account.club_id, event.id, action);
+      setEvent((prev) => (prev ? { ...prev, ...updated } : updated));
+      setConfirmAction(null);
+      toast.success(`Event status updated to ${EVENT_STATUS_META[updated.status].label}.`);
+    } catch (err) {
+      toast.error(messageOf(err, "Could not update the event status."));
+    } finally {
+      setLifecycleBusy(false);
+    }
+  }
 
   async function handleAddTask(e: FormEvent) {
     e.preventDefault();
-    if (!newTitle.trim()) {
+    const trimmed = newTitle.trim();
+    if (!trimmed) {
       setTitleError("Enter a title.");
+      return;
+    }
+    if (trimmed.length > 200) {
+      setTitleError("Title must be 200 characters or fewer.");
       return;
     }
     setTitleError("");
     setSaving(true);
     try {
       const task = await createTask(account.club_id, eventId, {
-        title: newTitle.trim(),
+        title: trimmed,
         description: newDescription.trim() || null,
       });
       setTasks((prev) => [...prev, task]);
@@ -143,110 +227,352 @@ export default function EventWorkspacePage() {
     }
   }
 
-  if (loading) return <p role="status">Loading the event…</p>;
-  if (error || !event) return <p role="alert">{error || "Event not found."}</p>;
+  if (loading) {
+    return (
+      <div className="ev-page">
+        <p role="status" className="ev-subtitle">
+          Loading the event…
+        </p>
+      </div>
+    );
+  }
+
+  if (error || !event) {
+    return (
+      <div className="ev-page">
+        <p role="alert">{error || "Event not found."}</p>
+        <div className="ev-actions">
+          {eventId && (
+            <Button size="sm" variant="secondary" onClick={loadWorkspace}>
+              Retry
+            </Button>
+          )}
+          <Link className="ev-btn" to={`/${account.club_id}/events`}>
+            ← Back to events
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const listColumns: TableColumn<TaskRow>[] = [
+    { key: "title", header: "Task", cell: (t) => <strong>{t.title}</strong> },
+    {
+      key: "status",
+      header: "Status",
+      cell: (t) => <StatusBadge kind="task" status={t.status} />,
+    },
+    {
+      key: "assignees",
+      header: "Assignees",
+      cell: (t) =>
+        t.assignee_ids.length === 0
+          ? "Unassigned"
+          : members
+            ? t.assignee_ids.map(memberName).join(", ")
+            : `${t.assignee_ids.length} assigned`,
+    },
+    ...(canManage && !isClosed
+      ? [
+          {
+            key: "update",
+            header: "Update status",
+            align: "end" as const,
+            cell: (t: TaskRow) => (
+              <Select
+                label="Status"
+                options={STATUS_OPTIONS}
+                value={t.status}
+                disabled={busyTaskId === t.id}
+                onChange={(e) => changeStatus(t, e.target.value as TaskStatus)}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <section>
-      <h1>{event.title}</h1>
-      <p style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-        <StatusBadge kind="event" status={event.status} />
-        <span>
-          {formatDate(event.start_time)} to {formatDate(event.end_time)}
-        </span>
-        {event.requested_budget !== undefined && (
-          <span>Requested budget: {Number(event.requested_budget).toFixed(2)}</span>
-        )}
-      </p>
-      {event.description && <p>{event.description}</p>}
-
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h2>Tasks</h2>
-        {canManage && <Button onClick={() => setAdding(true)}>Add task</Button>}
+    <div className="ev-page">
+      <div>
+        <Link className="ev-back-link" to={`/${account.club_id}/events`}>
+          ← Back to events
+        </Link>
       </div>
 
-      {!canManage && <p>Only an Admin or the organizing Leader can manage the tasks of this event.</p>}
-      {canManage && members === null && (
-        <p>Assigning members will be available when the members list is ready.</p>
+      <header className="ev-header">
+        <div className="ev-header__row">
+          <h1 className="ev-title">{event.title}</h1>
+          <div className="ev-actions">
+            {account.role === "admin" && event.status === "suggested" && (
+              <>
+                <Button size="sm" loading={lifecycleBusy} onClick={() => runLifecycleAction("approve")}>
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={lifecycleBusy}
+                  onClick={() => setConfirmAction("reject")}
+                >
+                  Reject
+                </Button>
+              </>
+            )}
+            {canManage && event.status === "approved" && (
+              <>
+                <Button size="sm" loading={lifecycleBusy} onClick={() => runLifecycleAction("start")}>
+                  Start event
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={lifecycleBusy}
+                  onClick={() => setConfirmAction("cancel")}
+                >
+                  Cancel event
+                </Button>
+              </>
+            )}
+            {canManage && event.status === "in_progress" && (
+              <>
+                <Button size="sm" loading={lifecycleBusy} onClick={() => runLifecycleAction("finish")}>
+                  Finish event
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={lifecycleBusy}
+                  onClick={() => setConfirmAction("cancel")}
+                >
+                  Cancel event
+                </Button>
+              </>
+            )}
+            {canManage && !isClosed && (
+              <Button onClick={() => setAdding(true)}>+ Create task</Button>
+            )}
+          </div>
+        </div>
+        {event.description && <p className="ev-subtitle">{event.description}</p>}
+      </header>
+
+      <section className="ev-summary-banner" aria-label="Event summary">
+        <div className="ev-summary-banner__id">
+          <span className="ev-summary-banner__eyebrow">Event workspace</span>
+          <h2 className="ev-summary-banner__title">
+            <DepartmentCell event={event} />
+          </h2>
+          <span className="ev-summary-banner__sub">
+            {formatDate(event.start_time)} – {formatDate(event.end_time)}
+            {event.requested_budget !== undefined &&
+              ` · Budget: ${Number(event.requested_budget).toFixed(2)}`}
+          </span>
+        </div>
+
+        {canManage && (
+          <div className="ev-summary-banner__progress">
+            <div className="ev-progress-meta">
+              <span>
+                {doneCount} of {tasks.length} tasks complete
+              </span>
+              <span className="ev-progress-pct">{completionPct}%</span>
+            </div>
+            <div className="ev-progress-track">
+              <div className="ev-progress-fill" style={{ width: `${completionPct}%` }} />
+            </div>
+          </div>
+        )}
+
+        <div>
+          <StatusBadge kind="event" status={event.status} />
+        </div>
+      </section>
+
+      {!canManage && (
+        <div className="ev-notice">
+          <span>
+            Only an Admin or the organizing Department Leader can manage the tasks of this event.
+          </span>
+        </div>
       )}
 
-      <div
-        style={{
-          display: "grid",
-          gap: "1rem",
-          gridTemplateColumns: "repeat(auto-fit, minmax(16rem, 1fr))",
-          alignItems: "start",
-        }}
-      >
-        {TASK_STATUSES.map((status) => {
-          const column = tasks.filter((t) => t.status === status);
-          return (
-            <section key={status} aria-label={TASK_STATUS_META[status].label}>
-              <h3 style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                <StatusBadge kind="task" status={status} />
-                <span>{column.length}</span>
-              </h3>
+      {canManage && isClosed && (
+        <div className="ev-notice">
+          <span>
+            Tasks cannot be added or modified because this event is{" "}
+            {EVENT_STATUS_META[event.status].label.toLowerCase()}.
+          </span>
+        </div>
+      )}
 
-              {column.length === 0 && <p>No tasks here.</p>}
+      {canManage && !isClosed && members === null && (
+        <p className="ev-subtitle">
+          Assigning members will be available when the club members list is ready.
+        </p>
+      )}
 
-              <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: "0.75rem" }}>
-                {column.map((task) => {
-                  const assignedIds = task.assignee_ids;
-                  const available = (members ?? [])
-                    .filter((m) => !assignedIds.includes(m.id))
-                    .map((m) => ({ value: m.id, label: m.full_name }));
+      {canManage && tasksError && <p role="alert">{tasksError}</p>}
 
-                  return (
-                    <li
-                      key={task.id}
-                      style={{
-                        border: "1px solid #d1d5db",
-                        borderRadius: "0.5rem",
-                        padding: "0.75rem",
-                        display: "grid",
-                        gap: "0.5rem",
-                      }}
-                    >
-                      <strong>{task.title}</strong>
-                      {task.description && <span>{task.description}</span>}
+      {canManage && !tasksError && (
+        <>
+          <nav className="ev-tabs" aria-label="Task views">
+            <button
+              type="button"
+              className={`ev-tab ${viewMode === "board" ? "is-active" : ""}`}
+              onClick={() => setViewMode("board")}
+            >
+              Board
+            </button>
+            <button
+              type="button"
+              className={`ev-tab ${viewMode === "list" ? "is-active" : ""}`}
+              onClick={() => setViewMode("list")}
+            >
+              List <span className="ev-tab__count">{tasks.length}</span>
+            </button>
+          </nav>
 
-                      <span>
-                        {assignedIds.length === 0
-                          ? "Nobody assigned."
-                          : members
-                            ? `Assigned: ${assignedIds.map(memberName).join(", ")}`
-                            : `${assignedIds.length} assigned`}
+          <div className="ev-toolbar">
+            <label className="ev-search">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="search"
+                className="ev-search__input"
+                placeholder="Search tasks"
+                aria-label="Search tasks"
+                value={taskSearch}
+                onChange={(e) => setTaskSearch(e.target.value)}
+              />
+            </label>
+
+            {members && members.length > 0 && (
+              <div className="ev-filters">
+                <select
+                  className="ev-filter-select"
+                  aria-label="Filter by assignee"
+                  value={assigneeFilter}
+                  onChange={(e) => setAssigneeFilter(e.target.value)}
+                >
+                  <option value="">All assignees</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {viewMode === "board" ? (
+            <div className="ev-kanban">
+              {TASK_STATUSES.map((status) => {
+                const column = filteredTasks.filter((t) => t.status === status);
+                return (
+                  <section
+                    key={status}
+                    className="ev-kanban__col"
+                    aria-label={TASK_STATUS_META[status].label}
+                  >
+                    <div className="ev-kanban__col-head">
+                      <span className="ev-kanban__col-title">
+                        <StatusBadge kind="task" status={status} />
+                        <span className="ev-kanban__count">{column.length}</span>
                       </span>
+                    </div>
 
-                      {canManage && (
-                        <>
-                          <Select
-                            label="Status"
-                            options={STATUS_OPTIONS}
-                            value={task.status}
-                            disabled={busyTaskId === task.id}
-                            onChange={(e) => changeStatus(task, e.target.value as TaskStatus)}
-                          />
-                          {members !== null && available.length > 0 && (
-                            <Select
-                              label="Assign"
-                              options={available}
-                              placeholder="Choose a member"
-                              value=""
-                              disabled={busyTaskId === task.id}
-                              onChange={(e) => e.target.value && assign(task, e.target.value)}
-                            />
-                          )}
-                        </>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
+                    {column.length === 0 && <p className="ev-subtitle">No tasks here.</p>}
+
+                    <ul className="ev-kanban__list">
+                      {column.map((task) => {
+                        const assignedIds = task.assignee_ids;
+                        const available = (members ?? [])
+                          .filter((m) => !assignedIds.includes(m.id))
+                          .map((m) => ({ value: m.id, label: m.full_name }));
+
+                        return (
+                          <li key={task.id} className="ev-task-card">
+                            <h3 className="ev-task-card__title">{task.title}</h3>
+                            {task.description && (
+                              <p className="ev-task-card__desc">{task.description}</p>
+                            )}
+
+                            <div className="ev-task-card__assignees">
+                              {assignedIds.length === 0 ? (
+                                <span className="ev-subtitle">Unassigned</span>
+                              ) : (
+                                assignedIds.map((id) => {
+                                  const name = memberName(id);
+                                  return (
+                                    <span
+                                      key={id}
+                                      className="ev-avatar"
+                                      title={name}
+                                    >
+                                      {members ? initialsOf(name) : "•"}
+                                    </span>
+                                  );
+                                })
+                              )}
+                            </div>
+
+                            {!isClosed && (
+                              <>
+                                <Select
+                                  label="Status"
+                                  options={STATUS_OPTIONS}
+                                  value={task.status}
+                                  disabled={busyTaskId === task.id}
+                                  onChange={(e) => changeStatus(task, e.target.value as TaskStatus)}
+                                />
+                                {members !== null && available.length > 0 && (
+                                  <Select
+                                    label="Assign"
+                                    options={available}
+                                    placeholder="Choose a member"
+                                    value=""
+                                    disabled={busyTaskId === task.id}
+                                    onChange={(e) => e.target.value && assign(task, e.target.value)}
+                                  />
+                                )}
+                              </>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    {!isClosed && status === "not_started" && (
+                      <button
+                        type="button"
+                        className="ev-kanban__add-btn"
+                        onClick={() => setAdding(true)}
+                      >
+                        + Add task
+                      </button>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="ev-table-card">
+              <Table
+                caption="Event tasks"
+                hideCaption
+                columns={listColumns}
+                rows={filteredTasks}
+                getRowKey={(t) => t.id}
+                emptyMessage="No tasks match your filters."
+              />
+            </div>
+          )}
+        </>
+      )}
 
       <Modal
         open={adding}
@@ -284,6 +610,34 @@ export default function EventWorkspacePage() {
           </Field>
         </form>
       </Modal>
-    </section>
+
+      <Modal
+        open={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        title={confirmAction === "reject" ? "Reject this event?" : "Cancel this event?"}
+        description={
+          confirmAction === "reject"
+            ? `${event.title} will be marked as rejected.`
+            : `${event.title} will be marked as cancelled.`
+        }
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmAction(null)}>
+              Keep event
+            </Button>
+            <Button
+              variant="danger"
+              loading={lifecycleBusy}
+              onClick={() => confirmAction && runLifecycleAction(confirmAction)}
+            >
+              {confirmAction === "reject" ? "Reject event" : "Cancel event"}
+            </Button>
+          </>
+        }
+      >
+        This action cannot be undone.
+      </Modal>
+    </div>
   );
 }

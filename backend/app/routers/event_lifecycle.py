@@ -10,7 +10,7 @@ from app.auth.utils import CurrentUser, get_current_user
 from fastapi import APIRouter, Depends, HTTPException
 from supabase import Client
 
-from app.routers.events import check_club_access, clean
+from app.routers.events import PUBLIC_STATUSES, check_club_access, clean
 from app.shared import get_db
 
 router = APIRouter(prefix="/clubs/{club_id}/events/{event_id}", tags=["lifecycle"])
@@ -31,8 +31,10 @@ def validate_action(
     """Return the new status, or raise 403 (role) / 409 (invalid transition)."""
     allowed_from, new_status, admin_only = ACTIONS[action]
     is_admin = user.role == "admin"
-    is_organizer = user.role == "department_leader" and str(user.department_id) == str(
-        event_department_id
+    is_organizer = (
+        user.role == "department_leader"
+        and user.department_id is not None
+        and str(user.department_id) == str(event_department_id)
     )
     if admin_only and not is_admin:
         raise HTTPException(403, f"Only an Admin can {action} an event")
@@ -52,11 +54,11 @@ def apply_action(action: str, club_id: UUID, event_id: UUID, user: CurrentUser, 
         raise HTTPException(404, "Event not found")
     event = res.data[0]
 
-    # A Leader must not learn that another department's suggestion exists
+    # A Leader must not learn that another department's non-public event exists
     if (
         user.role == "department_leader"
-        and event["department_id"] != str(user.department_id)
-        and event["status"] in ("suggested", "rejected")
+        and (user.department_id is None or event["department_id"] != str(user.department_id))
+        and event["status"] not in PUBLIC_STATUSES
     ):
         raise HTTPException(404, "Event not found")
 
