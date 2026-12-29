@@ -58,3 +58,8 @@ export function buildPath(pattern: string, params: Record<string, string | null 
   }
   return "/" + parts.join("/");
 }
+
+/** A menu entry is current for its own address and for any address below it. */
+export function isPathActive(to: string, currentPath: string): boolean {
+  return currentPath === to || currentPath.startsWith(to + "/");
+}

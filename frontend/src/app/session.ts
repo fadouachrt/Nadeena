@@ -3,7 +3,11 @@
  *
  * `ShellAccount` is the small subset needed by the shell. `SessionUser` is the
  * full account returned by `POST /auth/login` and is stored with the Supabase
- * tokens so a reload can restore the signed-in user.
+ * tokens so a reload can restore the signed-in user. `ShellProfile` holds the
+ * display names the shell shows (user name, club name).
+ *
+ * `ShellProfile` is a small subset of `AccountContext` from the P1-01
+ * account-context work (src/auth/accountContext.ts).
  */
 
 /** Mirrors the `account_role` enum of the database. */
@@ -54,6 +58,23 @@ export const ROLE_LABELS: Record<Role, string> = {
   admin: "Admin",
   department_leader: "Department leader",
 };
+
+/** Short description of what each role can do, shown under the role badge in the sidebar (from the design). */
+export const ROLE_ACCESS_NOTES: Record<Role, string> = {
+  admin: "Full club administration",
+  department_leader: "Your department & assigned work",
+};
+
+/** Names shown in the shell (sidebar club card, user block, avatar). */
+export interface ShellProfile {
+  /** Name of the logged-in user. */
+  user_name: string;
+  /**
+   * Name of the club (clubs.name). Optional: the login response does not carry
+   * it yet, so the club card stays hidden until the backend provides it.
+   */
+  club_name?: string;
+}
 
 const AUTH_STORAGE_KEY = "nadeena.auth";
 
@@ -139,4 +160,12 @@ export function getDevAccount(): ShellAccount {
   return asAdmin
     ? { role: "admin", club_id: "club-1", department_id: null }
     : { role: "department_leader", club_id: "club-1", department_id: "dept-1" };
+}
+
+/** Fake names for development, for example in tests or storybooks without a session. */
+export function getDevProfile(account: ShellAccount): ShellProfile {
+  return {
+    user_name: account.role === "admin" ? "Dev Admin" : "Dev Leader",
+    club_name: "Nadeena Demo Club",
+  };
 }

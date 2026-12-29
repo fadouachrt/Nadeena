@@ -1,53 +1,78 @@
-import type { ReactNode, Ref } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Button } from "../../shared/ui";
+import { Avatar } from "./Avatar";
+import { NavIcon } from "./icons";
 
 export interface TopbarProps {
-  /** Title of the current page. */
+  /** Logo and name, shown on small screens (the sidebar is hidden there). */
+  brand: ReactNode;
+  /** First part of the breadcrumb, for example "Workspace". */
+  workspaceLabel: string;
+  /** Title of the current page (last part of the breadcrumb). */
   title?: string;
-  /** Text of the role badge (for example "Admin"). */
-  roleLabel?: string;
   /** Extra content at the end of the bar (for example a language switcher later). */
   end?: ReactNode;
+  /** Logged-in user: his avatar is shown at the end of the bar on wide screens. */
+  userName?: string;
   /** Small screens: toggles the sidebar drawer. */
-  onMenuClick: () => void;
+  onMenuClick: (event: MouseEvent<HTMLElement>) => void;
   menuOpen: boolean;
   /** id of the sidebar the menu button controls. */
   menuControlsId: string;
   menuLabel: string;
-  menuButtonRef?: Ref<HTMLButtonElement>;
 }
 
-/** Top bar: menu button (small screens), page title and user area. */
+/**
+ * Top bar. Wide screens: breadcrumb on the left, extra content and the user's avatar on the
+ * right. Small screens: logo on the left, extra content and the menu button on the right.
+ */
 export function Topbar({
+  brand,
+  workspaceLabel,
   title,
-  roleLabel,
   end,
+  userName,
   onMenuClick,
   menuOpen,
   menuControlsId,
   menuLabel,
-  menuButtonRef,
 }: TopbarProps) {
   return (
     <header className="app-topbar">
-      <Button
-        ref={menuButtonRef}
-        variant="ghost"
-        size="sm"
-        className="app-topbar__menu"
-        aria-label={menuLabel}
-        aria-expanded={menuOpen}
-        aria-controls={menuControlsId}
-        onClick={onMenuClick}
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" focusable="false">
-          <path d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </Button>
-      <div className="app-topbar__title">{title}</div>
+      <div className="app-topbar__brand">{brand}</div>
+
+      <nav className="app-topbar__crumbs" aria-label="Breadcrumb">
+        <ol>
+          <li>{workspaceLabel}</li>
+          {title && (
+            <li aria-current="page">
+              <span className="app-topbar__sep" aria-hidden="true">
+                /
+              </span>
+              {title}
+            </li>
+          )}
+        </ol>
+      </nav>
+
       <div className="app-topbar__end">
         {end}
-        {roleLabel && <span className="app-topbar__role">{roleLabel}</span>}
+        {userName && (
+          <span className="app-topbar__avatar">
+            <Avatar name={userName} />
+          </span>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="app-topbar__menu"
+          aria-label={menuLabel}
+          aria-expanded={menuOpen}
+          aria-controls={menuControlsId}
+          onClick={onMenuClick}
+        >
+          <NavIcon name="menu" size={22} />
+        </Button>
       </div>
     </header>
   );

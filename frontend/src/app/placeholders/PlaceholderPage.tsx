@@ -8,8 +8,8 @@ export function createPlaceholderPage(title: string, owner: string): ComponentTy
   function PlaceholderPage() {
     return (
       <section>
-        <h1>{title}</h1>
-        <p>
+        <h1 className="app-page-title">{title}</h1>
+        <p className="app-page-subtitle">
           Placeholder page. It will be replaced by {owner}: that feature only needs to register a
           route with the same id in its own <code>routes.tsx</code>.
         </p>
