@@ -119,12 +119,14 @@ export function MembersView({
 
         <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
           <ExportMenu exporting={isExporting} onExport={onExport} />
-          <Button onClick={onInviteMembers} className="w-full shadow-ui-sm sm:w-auto">
-            <span className="inline-flex items-center justify-center gap-2">
-              <PlusIcon />
-              Invite members
-            </span>
-          </Button>
+          {canManageMembers && (
+            <Button onClick={onInviteMembers} className="w-full shadow-ui-sm sm:w-auto">
+              <span className="inline-flex items-center justify-center gap-2">
+                <PlusIcon />
+                Invite members
+              </span>
+            </Button>
+          )}
         </div>
       </div>
 

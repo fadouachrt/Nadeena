@@ -1,10 +1,13 @@
 import { Button, Modal } from "../../../shared/ui";
+import { InviteMemberDialog } from "../components/InviteMemberDialog";
+import { useInviteMemberController } from "../controllers/useInviteMemberController";
 import { useMembersController } from "../controllers/useMembersController";
 import { MembersView } from "../views/MembersView";
 
-/** Members page container: connects the controller to the view and the delete dialog. */
+/** Members page container: connects the controller to the view and the dialogs. */
 export function MembersPage() {
   const controller = useMembersController();
+  const inviteController = useInviteMemberController(controller.departments);
 
   return (
     <>
@@ -34,7 +37,7 @@ export function MembersPage() {
         onRetry={controller.handleRetry}
         onDeleteMember={controller.handleDeleteMember}
         onExport={controller.handleExport}
-        onInviteMembers={controller.handleInviteMembers}
+        onInviteMembers={inviteController.handleOpen}
         onManageRolePermissions={controller.handleManageRolePermissions}
       />
 
@@ -71,6 +74,19 @@ export function MembersPage() {
           account or event-task assignments cannot be deleted.
         </p>
       </Modal>
+
+      <InviteMemberDialog
+        open={inviteController.open}
+        values={inviteController.values}
+        errors={inviteController.errors}
+        formError={inviteController.formError}
+        departments={controller.departments}
+        isSubmitting={inviteController.isSubmitting}
+        createdInvite={inviteController.createdInvite}
+        onFieldChange={inviteController.handleFieldChange}
+        onSubmit={inviteController.handleSubmit}
+        onClose={inviteController.handleClose}
+      />
     </>
   );
 }
