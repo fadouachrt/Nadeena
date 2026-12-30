@@ -505,8 +505,12 @@ class AuthRepository:
             Account details with the Supabase session tokens.
 
         """
+        # Sign in on the isolated auth client, never the shared service
+        # client: supabase-py stores the session on the client it signs in
+        # with, which would replace the service-role Authorization header
+        # process-wide and break later service-role-only RPC calls.
         try:
-            auth_response = self.db.auth.sign_in_with_password(
+            auth_response = self.auth_db.auth.sign_in_with_password(
                 {"email": email, "password": password}
             )
         except Exception as exc:

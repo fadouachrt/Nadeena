@@ -6,7 +6,7 @@ import { JoinClubView } from "../views/JoinClubView";
  *
  * It connects the controller to the view. The view stays free of business
  * logic, so the controller can grow (preview loading, redeem, auto sign-in)
- * without changing the layout. The route is registered at linking time.
+ * without changing the layout.
  */
 export function JoinClubPage() {
   const controller = useJoinClubController();

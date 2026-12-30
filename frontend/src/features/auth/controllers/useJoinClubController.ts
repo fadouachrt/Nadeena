@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "../../../app/router/useRouter";
+import { getHomePath } from "../../../app/session";
 import { useToast } from "../../../shared/ui";
+import { useAuth } from "../AuthProvider";
+import {
+  AuthApiError,
+  loginAccount,
+  previewInvite,
+  redeemInvite,
+  type InvitePreviewResponse,
+} from "../api";
 import { validatePassword } from "../passwordRules";
 import type {
   JoinClubField,
@@ -93,15 +102,30 @@ function validateJoinForm(values: JoinClubFormValues): JoinClubErrors {
   return errors;
 }
 
+/** Map the backend preview response to the view's preview shape. */
+function toPreview(response: InvitePreviewResponse): JoinClubPreview {
+  return {
+    clubName: response.club_name,
+    targetRole: response.target_role,
+    targetPosition: response.target_position,
+    departmentName: response.department_name,
+    expiresAt: response.expires_at,
+  };
+}
+
+/** The page state for a preview: active invites show the form. */
+function statusFromPreview(response: InvitePreviewResponse): JoinClubStatus {
+  return response.status === "active" ? "form" : response.status;
+}
+
 /**
  * Join-club controller.
  *
- * FRONTEND-ONLY STAGE: preview and redeem are stubs. The preview logs the
- * call and shows a mock active invite so the screen can be reviewed; the
- * submit logs the payload and shows the success state. The linking stage
- * replaces both `console.log("called functionality: …")` sites with the
- * real `/auth/invites/preview` and `/auth/invites/redeem` calls and the
- * auto sign-in flow.
+ * It captures the one-time token from the invite link, removes it from the
+ * address bar, loads the invite preview, and redeems it on submit. The
+ * redeem endpoint returns no session tokens (like registration), so a
+ * successful join signs in with the same credentials — the
+ * `useRegisterController` precedent — and lands on the club home page.
  */
 export function useJoinClubController(): JoinClubController {
   const [token] = useState<string | null>(() => readInviteToken());
@@ -115,20 +139,34 @@ export function useJoinClubController(): JoinClubController {
   );
   const navigate = useNavigate();
   const toast = useToast();
+  const { signIn } = useAuth();
 
-  // Load the invite preview (stubbed until linking).
+  // Load the invite preview; it never consumes the invite.
   useEffect(() => {
     if (!token) return;
-    console.log("called functionality: preview invite", token);
-    setPreview({
-      clubName: "Atlas University Club",
-      targetRole: "admin",
-      targetPosition: "general_secretary",
-      departmentName: null,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    });
-    setStatus("form");
-  }, [token]);
+
+    let cancelled = false;
+    previewInvite(token)
+      .then((response) => {
+        if (cancelled) return;
+        setPreview(toPreview(response));
+        setStatus(statusFromPreview(response));
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setStatus("invalid");
+        if (!(error instanceof AuthApiError && error.status === 404)) {
+          toast.error(
+            error instanceof Error ? error.message : "Could not load the invitation.",
+            { title: "Invitation unavailable" },
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, toast]);
 
   // Remove the token from the visible URL after it has been captured,
   // so the link does not linger in history or get shared by accident.
@@ -152,27 +190,82 @@ export function useJoinClubController(): JoinClubController {
     setFormError("");
   }
 
-  /** Validate and redeem the invite (stubbed until linking). */
+  /** Redeem the invite, then sign in with the same credentials. */
+  async function submitInvite() {
+    if (!token) return;
+
+    const email = values.email.trim();
+    const password = values.password;
+
+    setIsSubmitting(true);
+    setFormError("");
+    try {
+      await redeemInvite({
+        invite_token: token,
+        full_name: values.fullName.trim(),
+        email,
+        password,
+      });
+    } catch (error) {
+      if (error instanceof AuthApiError && error.status === 410) {
+        // Expired or just used elsewhere: refresh the preview so the
+        // end state shown is the authoritative one.
+        try {
+          const fresh = await previewInvite(token);
+          setPreview(toPreview(fresh));
+          setStatus(statusFromPreview(fresh));
+        } catch {
+          setStatus(
+            error.message.toLowerCase().includes("expired") ? "expired" : "used",
+          );
+        }
+      } else if (error instanceof AuthApiError && error.status === 404) {
+        setStatus("invalid");
+      } else if (error instanceof AuthApiError && error.status === 401) {
+        setErrors({ password: error.message });
+      } else if (
+        error instanceof AuthApiError &&
+        (error.status === 409 || error.status === 422)
+      ) {
+        setFormError(error.message);
+      } else {
+        toast.error(
+          error instanceof Error ? error.message : "Could not accept the invitation.",
+          { title: "Invitation failed" },
+        );
+      }
+      setIsSubmitting(false);
+      return;
+    }
+
+    // The redeem endpoint returns no tokens, so sign in with the same
+    // credentials to land on the dashboard instead of the login screen
+    // (the register controller does the same). The account and club
+    // membership now exist, so this login succeeds in the normal flow.
+    try {
+      const result = await loginAccount({ email, password });
+      signIn(result, false);
+      toast.success(`Welcome, ${result.full_name}.`, { title: "Invitation accepted" });
+      navigate(getHomePath(result), { replace: true });
+    } catch {
+      toast.success("Your account is ready. Sign in with the email and password you just used.", {
+        title: "Invitation accepted",
+      });
+      setStatus("success");
+    }
+    setIsSubmitting(false);
+  }
+
+  /** Validate, then redeem the invite. */
   function handleSubmit() {
-    if (isSubmitting || !token) return;
+    if (isSubmitting) return;
 
     const nextErrors = validateJoinForm(values);
     setErrors(nextErrors);
     setFormError("");
     if (Object.keys(nextErrors).length > 0) return;
 
-    setIsSubmitting(true);
-    console.log("called functionality: redeem invite", {
-      invite_token: token,
-      full_name: values.fullName.trim(),
-      email: values.email.trim(),
-      password: values.password,
-    });
-    setIsSubmitting(false);
-    setStatus("success");
-    toast.success("Your club account is ready. Continue to sign in.", {
-      title: "Invitation accepted",
-    });
+    void submitInvite();
   }
 
   function handleBackToSignIn() {

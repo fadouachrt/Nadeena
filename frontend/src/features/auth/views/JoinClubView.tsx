@@ -5,8 +5,8 @@ import { Button, Field, Input } from "../../../shared/ui";
 import { getFieldIds } from "../../../shared/ui/fieldIds";
 import { AuthBanner } from "../components/AuthBanner";
 
-/** Invite details shown on the join page before the form. Filled by the
- *  preview call once linking is done; stubbed in the controller for now. */
+/** Invite details shown on the join page before the form, loaded by the
+ *  controller from the backend preview endpoint. */
 export interface JoinClubPreview {
   clubName: string;
   targetRole: Role;

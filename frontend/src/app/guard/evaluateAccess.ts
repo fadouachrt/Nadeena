@@ -12,8 +12,8 @@ import type { ShellAccount } from "../session";
 /** Address of Person 1's sign-in screen (matches the auth feature routes at /login). */
 export const DEFAULT_LOGIN_PATH = "/login";
 
-/** Paths that are publicly accessible without signing in (Person 1's auth screens, including the password-reset link from an email). */
-export const DEFAULT_PUBLIC_ROUTES: readonly string[] = ["/login", "/register", "/forgot-password", "/reset-password"];
+/** Paths that are publicly accessible without signing in (Person 1's auth screens, including the password-reset link from an email and the invite join page). */
+export const DEFAULT_PUBLIC_ROUTES: readonly string[] = ["/login", "/register", "/forgot-password", "/reset-password", "/join"];
 
 /** Why access was refused. Used for tests and debugging; it is never shown to the user. */
 export type ForbiddenReason = "club" | "department" | "role";
@@ -39,7 +39,7 @@ export interface EvaluateAccessInput {
   pathname: string;
   /** Sign-in address. Default: "/login". */
   loginPath?: string;
-  /** Path patterns accessible without signing in (Person 1's auth screens). Default: ["/login", "/register", "/forgot-password", "/reset-password"]. */
+  /** Path patterns accessible without signing in (Person 1's auth screens). Default: ["/login", "/register", "/forgot-password", "/reset-password", "/join"]. */
   publicRoutes?: readonly string[];
 }
 

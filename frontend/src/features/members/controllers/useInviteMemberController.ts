@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { useAuth } from "../../auth/AuthProvider";
 import type { Department } from "../../departments/types";
+import { createInvite, MemberApiError } from "../api";
 import {
   ADMIN_POSITIONS,
   DEPARTMENT_LEADER_POSITIONS,
@@ -93,10 +95,9 @@ function validateInviteForm(
 /**
  * Invite-member controller, used by the members page dialog.
  *
- * FRONTEND-ONLY STAGE: creating the invite is stubbed. The submit logs the
- * payload it will send and shows a mock created link so the flow can be
- * reviewed. The linking stage replaces the `console.log` with the real
- * authorized `POST /clubs/{club_id}/invites` call.
+ * Submitting creates the invite through the authorized members API
+ * (`POST /clubs/{club_id}/invites`); the dialog then shows the returned
+ * one-time link to copy and share.
  *
  * @param departments - Departments of the signed-in admin's club, for the
  *   department select and its validation.
@@ -104,6 +105,9 @@ function validateInviteForm(
 export function useInviteMemberController(
   departments: readonly Department[],
 ): InviteMemberController {
+  const { user } = useAuth();
+  const clubId = user?.club_id ?? "";
+
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<InviteFormValues>(INITIAL_VALUES);
   const [errors, setErrors] = useState<InviteFormErrors>({});
@@ -154,7 +158,41 @@ export function useInviteMemberController(
     setFormError("");
   }
 
-  /** Validate and create the invite (stubbed until linking). */
+  /** Create the invite through the backend and show the returned link. */
+  async function submitInvite() {
+    if (!clubId) {
+      setFormError("Your session has expired. Please sign in again.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFormError("");
+    try {
+      const created = await createInvite(clubId, {
+        target_role: values.targetRole,
+        target_position: values.targetPosition,
+        department_id: values.departmentId || null,
+        expires_in_hours: Number(values.expiresInHours),
+      });
+      setCreatedInvite({
+        inviteUrl: created.invite_url,
+        inviteCode: created.invite_code,
+        expiresAt: created.expires_at,
+      });
+    } catch (error) {
+      setFormError(
+        error instanceof MemberApiError && error.status === 403
+          ? "Only club admins can create invites."
+          : error instanceof Error
+            ? error.message
+            : "Could not create the invite link.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  /** Validate, then create the invite. */
   function handleSubmit() {
     if (isSubmitting) return;
 
@@ -163,20 +201,7 @@ export function useInviteMemberController(
     setFormError("");
     if (Object.keys(nextErrors).length > 0) return;
 
-    const expiresInHours = Number(values.expiresInHours);
-    setIsSubmitting(true);
-    console.log("called functionality: create invite", {
-      target_role: values.targetRole,
-      target_position: values.targetPosition,
-      department_id: values.departmentId || null,
-      expires_in_hours: expiresInHours,
-    });
-    setCreatedInvite({
-      inviteUrl: `${window.location.origin}/join?token=demo-token`,
-      inviteCode: "DEMO1234ABCD",
-      expiresAt: new Date(Date.now() + expiresInHours * 60 * 60 * 1000).toISOString(),
-    });
-    setIsSubmitting(false);
+    void submitInvite();
   }
 
   return {

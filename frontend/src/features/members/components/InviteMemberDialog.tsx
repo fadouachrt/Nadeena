@@ -19,7 +19,7 @@ export interface InviteFormValues {
 /** Names of the fields, used for validation errors and the change handler. */
 export type InviteFormField = keyof InviteFormValues;
 
-/** The invite as previewed after a (stubbed) successful create. */
+/** The invite as shown after a successful create: the link to share. */
 export interface CreatedInvitePreview {
   inviteUrl: string;
   inviteCode: string;

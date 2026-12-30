@@ -64,6 +64,36 @@ export interface ResetPasswordResponse {
   message: string;
 }
 
+/** Result of GET /auth/invites/preview/{token}. */
+export interface InvitePreviewResponse {
+  club_name: string;
+  target_role: Role;
+  target_position: ClubPosition;
+  department_name: string | null;
+  expires_at: string;
+  status: "active" | "used" | "expired";
+}
+
+/** Body sent to POST /auth/invites/redeem. */
+export interface RedeemInvitePayload {
+  invite_token: string;
+  full_name: string;
+  email: string;
+  password: string;
+}
+
+/** Result of POST /auth/invites/redeem (no session tokens, like register). */
+export interface RedeemInviteResponse {
+  user_id: string;
+  club_id: string;
+  account_id: string;
+  roster_member_id: string;
+  role: Role;
+  position: ClubPosition;
+  email: string;
+  full_name: string;
+}
+
 /** Error returned by the auth API, with the HTTP status kept for form mapping. */
 export class AuthApiError extends Error {
   readonly status: number;
@@ -90,17 +120,17 @@ function readError(body: unknown): string {
   return "Something went wrong. Try again.";
 }
 
-/** Send a JSON body and keep the HTTP status on failure. */
-async function postJson<T>(path: string, payload: unknown): Promise<T> {
+/** Send a request and decode the JSON body, keeping the HTTP status on failure. */
+async function requestJson<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
-      method: "POST",
+      ...init,
       headers: {
-        "Content-Type": "application/json",
         Accept: "application/json",
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...init.headers,
       },
-      body: JSON.stringify(payload),
     });
   } catch {
     throw new AuthApiError(
@@ -114,6 +144,19 @@ async function postJson<T>(path: string, payload: unknown): Promise<T> {
     throw new AuthApiError(response.status, readError(body));
   }
   return body as T;
+}
+
+/** Send a JSON body and keep the HTTP status on failure. */
+function postJson<T>(path: string, payload: unknown): Promise<T> {
+  return requestJson<T>(path, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Fetch a JSON resource and keep the HTTP status on failure. */
+function getJson<T>(path: string): Promise<T> {
+  return requestJson<T>(path, { method: "GET" });
 }
 
 /**
@@ -183,4 +226,40 @@ export function resetPassword(
   payload: ResetPasswordPayload,
 ): Promise<ResetPasswordResponse> {
   return postJson<ResetPasswordResponse>("/auth/reset-password", payload);
+}
+
+/**
+ * Preview an invite for the join landing page (never consumes it).
+ *
+ * Expired and used invites still return 200 with their derived status;
+ * an unknown token throws AuthApiError with status 404.
+ *
+ * Example:
+ * ```
+ *   const preview = await previewInvite("paste-the-token-from-the-link");
+ * ```
+ */
+export function previewInvite(inviteToken: string): Promise<InvitePreviewResponse> {
+  return getJson<InvitePreviewResponse>(
+    `/auth/invites/preview/${encodeURIComponent(inviteToken)}`,
+  );
+}
+
+/**
+ * Redeem an invite: create the account if needed and join the club.
+ *
+ * Example:
+ * ```
+ *   await redeemInvite({
+ *     invite_token: "paste-the-token-from-the-link",
+ *     full_name: "Omar Haddad",
+ *     email: "omar@university.edu",
+ *     password: "StrongPass1!",
+ *   });
+ * ```
+ */
+export function redeemInvite(
+  payload: RedeemInvitePayload,
+): Promise<RedeemInviteResponse> {
+  return postJson<RedeemInviteResponse>("/auth/invites/redeem", payload);
 }

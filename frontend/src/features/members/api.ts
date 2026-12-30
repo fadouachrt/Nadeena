@@ -1,4 +1,5 @@
 import { loadStoredAuth } from "../../app/session";
+import type { ClubPosition, Role } from "../../app/session";
 import type { Member, MemberRole } from "./types";
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
@@ -254,4 +255,35 @@ export async function getMember(clubId: string, memberId: string): Promise<Membe
     `/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(memberId)}`,
   );
   return toMember(row);
+}
+
+/** Body sent to POST /clubs/{club_id}/invites. */
+export interface CreateInvitePayload {
+  target_role: Role;
+  target_position: ClubPosition;
+  department_id: string | null;
+  expires_in_hours: number;
+}
+
+/** Result of POST /clubs/{club_id}/invites, including the one-time link. */
+export interface CreateInviteResponse {
+  invite_id: string;
+  club_id: string;
+  invite_url: string;
+  invite_code: string;
+  target_role: Role;
+  target_position: ClubPosition;
+  department_id: string | null;
+  expires_at: string;
+}
+
+/** Create a single-use invite link for a club (Admin only; 403 otherwise). */
+export async function createInvite(
+  clubId: string,
+  payload: CreateInvitePayload,
+): Promise<CreateInviteResponse> {
+  return request<CreateInviteResponse>(
+    `/clubs/${encodeURIComponent(clubId)}/invites`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
 }
