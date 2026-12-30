@@ -31,3 +31,17 @@ class MemberRecord(BaseModel):
     role: MemberRole
     position: str | None
     joined_at: date
+
+class RemovedMember(BaseModel):
+    """Result of permanently removing a club member.
+
+    ``user_id`` is set when the removed member had a linked manager account.
+    In that case the caller should also delete the Supabase Auth user.
+    """
+
+    roster_member_id: UUID
+    account_id: UUID | None
+    user_id: UUID | None
+    role: Literal["admin", "department_leader"] | None
+    full_name: str
+

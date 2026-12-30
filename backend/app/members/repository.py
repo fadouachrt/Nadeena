@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from supabase import Client
 
 from app.members.errors import MemberServiceError
-from app.members.models import MemberRecord
+from app.members.models import MemberRecord, RemovedMember
 
 TABLE = "roster_members"
 COLUMNS = "id, club_id, department_id, account_id, full_name, email, joined_at"
@@ -288,6 +288,106 @@ class MemberRepository:
         if not isinstance(data, list):
             raise MemberServiceError(500, "Could not delete the member")
         return len(data) > 0
+
+    def count_admins(self, club_id: str) -> int:
+        """Count admin accounts in a club.
+
+        Args:
+            club_id: Id of the club from the request URL.
+
+        Raises:
+            MemberServiceError: 500 when the query fails.
+
+        Returns:
+            Number of admin accounts in the club.
+
+        """
+        try:
+            response = (
+                self.db.table("accounts")
+                .select("id", count="exact")
+                .eq("club_id", club_id)
+                .eq("role", "admin")
+                .execute()
+            )
+        except Exception as exc:
+            raise MemberServiceError(500, "Could not delete the member") from exc
+        if not isinstance(response.count, int):
+            raise MemberServiceError(500, "Could not delete the member")
+        return response.count
+
+    def remove_member(self, club_id: str, member_id: str) -> RemovedMember:
+        """Remove a roster member (and linked account, if any) atomically.
+
+        Calls the ``remove_club_member`` database function so the
+        manager/roster integrity trigger is satisfied within one transaction.
+
+        Args:
+            club_id: Id of the club that owns the member.
+            member_id: Id of the roster member to remove.
+
+        Raises:
+            MemberServiceError: 404 when the member does not exist in the club.
+            MemberServiceError: 409 when event task assignments still
+                reference the member.
+            MemberServiceError: 500 when the remove fails unexpectedly.
+
+        Returns:
+            Details of the removed member, including ``user_id`` when a
+            manager account was removed.
+
+        """
+        try:
+            response = self.db.rpc(
+                "remove_club_member",
+                {
+                    "p_club_id": club_id,
+                    "p_member_id": member_id,
+                },
+            ).execute()
+        except Exception as exc:
+            message = str(exc).upper()
+            if "MEMBER_NOT_FOUND" in message:
+                raise MemberServiceError(404, "Member not found") from exc
+            if _is_foreign_key_violation(exc):
+                raise MemberServiceError(
+                    409, "Member is still assigned to event tasks"
+                ) from exc
+            raise MemberServiceError(500, "Could not delete the member") from exc
+
+        rows_data: object = response.data
+        if not isinstance(rows_data, list) or not rows_data:
+            raise MemberServiceError(500, "Could not delete the member")
+        row_data: object = rows_data[0]
+        if not isinstance(row_data, dict):
+            raise MemberServiceError(500, "Could not delete the member")
+        try:
+            return RemovedMember.model_validate(row_data)
+        except (ValidationError, TypeError, ValueError) as exc:
+            raise MemberServiceError(500, "Could not delete the member") from exc
+
+    def delete_auth_user(self, user_id: str) -> None:
+        """Delete the Supabase Auth user for a fully removed manager.
+
+        The club rows are already gone, so the member no longer has access.
+        A missing auth user is treated as success (already deleted).
+
+        Args:
+            user_id: Id of the Supabase auth user to delete.
+
+        Raises:
+            MemberServiceError: 500 when Supabase cannot delete the user.
+
+        """
+        try:
+            self.db.auth.admin.delete_user(user_id)
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            status = getattr(exc, "status", None)
+            message = str(exc).lower()
+            if code in {"user_not_found"} or status == 404 or "not found" in message:
+                return
+            raise MemberServiceError(500, "Could not delete the member's auth account") from exc
 
     def _filters(
         self,

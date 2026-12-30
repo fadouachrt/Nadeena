@@ -68,11 +68,7 @@ def login(
     body: LoginRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> LoginResponse:
-    """Sign in an existing manager and return their club account.
-
-    The caller does not need a token: this is the public entry point used by the
-    login screen.
-    """
+    """Sign in an existing manager and return their club account."""
     try:
         return service.login(body)
     except AuthServiceError as exc:

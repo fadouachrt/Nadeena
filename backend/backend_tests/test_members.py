@@ -135,6 +135,30 @@ class FakeMemberRepository:
         del self.records[member_id]
         return True
 
+    def count_admins(self, club_id: str) -> int:
+        return sum(1 for row in self.records.values() if str(row.club_id) == club_id and row.role == "admin")
+
+    def remove_member(self, club_id: str, member_id: str):
+        from app.members.models import RemovedMember
+        if self.fail_delete:
+            raise MemberServiceError(409, "Member is still assigned to event tasks")
+        row = self.records.get(member_id)
+        if row is None or str(row.club_id) != club_id:
+            raise MemberServiceError(404, "Member not found")
+        del self.records[member_id]
+        # For tests, use account_id as a stand-in user_id when present.
+        return RemovedMember(
+            roster_member_id=row.id,
+            account_id=row.account_id,
+            user_id=row.account_id,
+            role=row.role if row.account_id is not None else None,
+            full_name=row.full_name,
+        )
+
+    def delete_auth_user(self, user_id: str) -> None:
+        self.deleted_auth_users = getattr(self, "deleted_auth_users", [])
+        self.deleted_auth_users.append(user_id)
+
 
 def service_with(*records: MemberRecord, **kwargs: Any) -> MemberService:
     """Create a service backed by the fake repository."""
@@ -510,20 +534,51 @@ def test_service_delete_removes_regular_member() -> None:
     row = make_record("Alex Morgan")
     service = service_with(row)
 
-    service.delete_member(str(CLUB), str(row.id))
+    service.delete_member(str(CLUB), str(row.id), make_admin(CLUB))
 
     assert service.list_members(str(CLUB), make_admin(CLUB)).total == 0
 
 
-def test_service_delete_rejects_member_with_account() -> None:
-    row = make_record("Maya Chen", role="admin", account_id=uuid4())
+def test_service_delete_removes_manager_and_deletes_auth_user() -> None:
+    admin = make_admin(CLUB)
+    manager = make_record(
+        "Maya Chen",
+        role="department_leader",
+        position="department_leader",
+        account_id=uuid4(),
+        department_id=DEPARTMENT_A,
+        department_name="Engineering",
+    )
+    service = service_with(manager)
+
+    service.delete_member(str(CLUB), str(manager.id), admin)
+
+    assert service.list_members(str(CLUB), admin).total == 0
+    assert service.repository.deleted_auth_users == [str(manager.account_id)]
+
+
+def test_service_delete_rejects_self_delete() -> None:
+    admin = make_admin(CLUB)
+    row = make_record("Me", role="admin", position="president", account_id=admin.account_id)
     service = service_with(row)
 
     with pytest.raises(MemberServiceError) as exc_info:
-        service.delete_member(str(CLUB), str(row.id))
+        service.delete_member(str(CLUB), str(row.id), admin)
 
     assert exc_info.value.status_code == 409
-    assert "account" in exc_info.value.detail
+    assert "own account" in exc_info.value.detail
+
+
+def test_service_delete_rejects_last_admin() -> None:
+    admin = make_admin(CLUB)
+    target = make_record("Other Admin", role="admin", position="president", account_id=uuid4())
+    service = service_with(target)
+
+    with pytest.raises(MemberServiceError) as exc_info:
+        service.delete_member(str(CLUB), str(target.id), admin)
+
+    assert exc_info.value.status_code == 409
+    assert "last admin" in exc_info.value.detail
 
 
 def test_service_delete_rejects_assigned_member() -> None:
@@ -531,7 +586,7 @@ def test_service_delete_rejects_assigned_member() -> None:
     service = service_with(row, fail_delete=True)
 
     with pytest.raises(MemberServiceError) as exc_info:
-        service.delete_member(str(CLUB), str(row.id))
+        service.delete_member(str(CLUB), str(row.id), make_admin(CLUB))
 
     assert exc_info.value.status_code == 409
 
@@ -541,9 +596,9 @@ def test_service_delete_missing_or_other_club_member_returns_404() -> None:
     service = service_with(foreign)
 
     with pytest.raises(MemberServiceError) as missing:
-        service.delete_member(str(CLUB), str(uuid4()))
+        service.delete_member(str(CLUB), str(uuid4()), make_admin(CLUB))
     with pytest.raises(MemberServiceError) as other_club:
-        service.delete_member(str(CLUB), str(foreign.id))
+        service.delete_member(str(CLUB), str(foreign.id), make_admin(CLUB))
 
     assert missing.value.status_code == 404
     assert other_club.value.status_code == 404
@@ -598,18 +653,29 @@ def test_delete_endpoint_rejects_leader_and_other_club_admin() -> None:
     assert other_club_response.status_code == 403
 
 
-def test_delete_endpoint_reports_manager_and_missing_members() -> None:
-    manager = make_record("Maya Chen", role="admin", account_id=uuid4())
-    app.dependency_overrides[get_current_user] = lambda: make_admin(CLUB)
-    app.dependency_overrides[get_member_service] = lambda: service_with(manager)
+def test_delete_endpoint_deletes_manager_and_reports_missing() -> None:
+    admin = make_admin(CLUB)
+    # keep another admin so last-admin guard does not block
+    other_admin = make_record("Other Admin", role="admin", position="president", account_id=uuid4())
+    manager = make_record(
+        "Maya Chen",
+        role="department_leader",
+        position="department_leader",
+        account_id=uuid4(),
+        department_id=DEPARTMENT_A,
+        department_name="Engineering",
+    )
+    service = service_with(other_admin, manager)
+    app.dependency_overrides[get_current_user] = lambda: admin
+    app.dependency_overrides[get_member_service] = lambda: service
     try:
         client = TestClient(app)
-        blocked = client.delete(f"/clubs/{CLUB}/members/{manager.id}")
+        deleted = client.delete(f"/clubs/{CLUB}/members/{manager.id}")
         missing = client.delete(f"/clubs/{CLUB}/members/{uuid4()}")
     finally:
         app.dependency_overrides.clear()
 
-    assert blocked.status_code == 409
+    assert deleted.status_code == 204
     assert missing.status_code == 404
     assert missing.json()["detail"] == "Member not found"
 
