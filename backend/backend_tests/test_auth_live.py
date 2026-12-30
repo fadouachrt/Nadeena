@@ -555,3 +555,71 @@ def test_invite_department_leader_joins_that_department(
     finally:
         if invitee_user_id is not None:
             live_supabase.service.auth.admin.delete_user(str(invitee_user_id))
+
+
+def test_invite_list_pending_and_revoke(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+    club_id = registered_admin.response.club_id
+    department = (
+        live_supabase.service.table("departments")
+        .insert(
+            {
+                "club_id": str(club_id),
+                "name": _unique_name("Invite List Department"),
+            }
+        )
+        .execute()
+        .data[0]
+    )
+    admin_invite_id, admin_token = _create_invite(service, registered_admin)
+    leader_invite_id, _leader_token = _create_invite(
+        service,
+        registered_admin,
+        target_role="department_leader",
+        target_position="co_manager",
+        department_id=UUID(str(department["id"])),
+    )
+
+    pending = service.list_pending_invites(club_id)
+
+    assert {str(item.invite_id) for item in pending} == {admin_invite_id, leader_invite_id}
+    assert [item.created_at for item in pending] == sorted(
+        (item.created_at for item in pending), reverse=True
+    )
+    by_id = {str(item.invite_id): item for item in pending}
+    assert by_id[leader_invite_id].department_name == department["name"]
+    assert by_id[leader_invite_id].target_role == "department_leader"
+    assert by_id[admin_invite_id].department_name is None
+    assert by_id[admin_invite_id].created_by_name == registered_admin.request.full_name
+    assert by_id[admin_invite_id].invite_code
+
+    # Revoke the admin invite: it leaves the pending list, its link reads
+    # as expired, and redeeming it is rejected.
+    service.revoke_invite(club_id, UUID(admin_invite_id))
+
+    remaining = service.list_pending_invites(club_id)
+    assert [str(item.invite_id) for item in remaining] == [leader_invite_id]
+    assert service.preview_invite(admin_token).status == "expired"
+
+    with pytest.raises(AuthServiceError) as error:
+        service.redeem_invite(
+            RedeemInviteRequest(
+                invite_token=admin_token,
+                full_name="Revoked Invitee",
+                email=_unique_email(),
+                password=TEST_PASSWORD,
+            )
+        )
+    assert error.value.status_code == 410
+
+    # A revoked invite is no longer pending; unknown ids are 404.
+    with pytest.raises(AuthServiceError) as error:
+        service.revoke_invite(club_id, UUID(admin_invite_id))
+    assert error.value.status_code == 409
+
+    with pytest.raises(AuthServiceError) as error:
+        service.revoke_invite(club_id, uuid4())
+    assert error.value.status_code == 404

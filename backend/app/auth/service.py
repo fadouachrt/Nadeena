@@ -23,6 +23,7 @@ from app.auth.schemas import (
     AuthSession,
     CreateInviteRequest,
     CreateInviteResponse,
+    InvitationListItemResponse,
     InvitePreviewResponse,
     InviteStatus,
     LoginRequest,
@@ -186,6 +187,54 @@ class AuthService:
             expires_at=invite.expires_at,
             status=self._invite_status(invite),
         )
+
+    def list_pending_invites(self, club_id: UUID) -> list[InvitationListItemResponse]:
+        """List the club's pending invites (unused and unexpired), newest first.
+
+        The router has already required an Admin of this club. Links cannot
+        be re-shown (only token hashes are stored), so each item carries the
+        invite code as its reference.
+
+        Args:
+            club_id: Club whose pending invites to list.
+
+        Raises:
+            AuthServiceError: When the invites cannot be loaded.
+
+        Returns:
+            Pending invite summaries for display in the invitations tab.
+
+        """
+        summaries = self.auth_repository.list_pending_invites(str(club_id))
+        return [
+            InvitationListItemResponse(
+                invite_id=summary.invite_id,
+                invite_code=summary.invite_code,
+                target_role=summary.target_role,
+                target_position=summary.target_position,
+                department_id=summary.department_id,
+                department_name=summary.department_name,
+                created_by_account_id=summary.created_by_account_id,
+                created_by_name=summary.created_by_name,
+                created_at=summary.created_at,
+                expires_at=summary.expires_at,
+            )
+            for summary in summaries
+        ]
+
+    def revoke_invite(self, club_id: UUID, invite_id: UUID) -> None:
+        """Revoke a pending invite by expiring it immediately.
+
+        Args:
+            club_id: Club that owns the invite.
+            invite_id: Invite to revoke.
+
+        Raises:
+            AuthServiceError: 404 when the invite is not in this club;
+                409 when it is already used or expired.
+
+        """
+        self.auth_repository.revoke_invite(str(club_id), str(invite_id))
 
     def redeem_invite(self, payload: RedeemInviteRequest) -> RedeemInviteResponse:
         """Join the club named by a single-use invite token.

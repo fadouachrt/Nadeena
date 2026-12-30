@@ -16,6 +16,23 @@ export interface Member {
   joinedAt: string;
 }
 
+/** One pending invite in the Invitations tab, in display-ready form. */
+export interface Invitation {
+  id: string;
+  /** Short reference code (the link itself cannot be shown again). */
+  code: string;
+  /** Display label derived from the target position/role. */
+  role: string;
+  /** Department name, or null for admin invites. */
+  department: string | null;
+  /** Name of the admin who created the invite, when known. */
+  createdBy: string | null;
+  /** Preformatted creation date/time. */
+  createdAt: string;
+  /** Preformatted expiry date/time. */
+  expiresAt: string;
+}
+
 /** Ids of the directory tabs above the table. */
 export type MemberTabId = "all" | "invitations";
 

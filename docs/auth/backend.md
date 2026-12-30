@@ -145,8 +145,8 @@ Login currently assumes one club account per user:
 
 Admin-only endpoint: the caller must be an Admin of the club in the URL
 (their bearer token resolves it). It creates a single-use invite for an
-existing club and returns the one-time shareable link; listing and
-revoking invites are not implemented yet.
+existing club and returns the one-time shareable link. Listing pending
+invites and revoking them are the two endpoints below.
 
 Request body:
 
@@ -181,6 +181,41 @@ Success is `201 Created`:
   "expires_at": "2026-09-01T12:00:00Z"
 }
 ```
+
+### `GET /clubs/{club_id}/invites`
+
+Admin-only endpoint (same caller rule as create). Lists the club's
+**pending** invites — not yet redeemed and not expired — newest first, at
+most 100. The shareable link cannot be re-shown (only its hash is stored);
+each item is identified by its `invite_code`.
+
+Success is `200 OK`:
+
+```json
+[
+  {
+    "invite_id": "…",
+    "invite_code": "ABC234XYZ789",
+    "target_role": "department_leader",
+    "target_position": "co_manager",
+    "department_id": "…",
+    "department_name": "Media",
+    "created_by_account_id": "…",
+    "created_by_name": "Ines Berrada",
+    "created_at": "2026-08-25T12:00:00Z",
+    "expires_at": "2026-09-01T12:00:00Z"
+  }
+]
+```
+
+### `DELETE /clubs/{club_id}/invites/{invite_id}`
+
+Admin-only endpoint (same caller rule as create). Revokes a pending invite
+by expiring it immediately; its link then reads as expired and redeeming it
+fails with `410`. Revoking an invite that is already used or expired fails
+with `409`; an invite id outside this club fails with `404`.
+
+Success is `204 No Content`.
 
 ### `GET /auth/invites/preview/{invite_token}`
 
@@ -312,8 +347,13 @@ registration does not leave an orphan login.
 `AuthService.create_invite()` generates a high-entropy token, stores only
 its SHA-256 hash in `club_invites.invite_token` (with a short non-secret
 `invite_code`), and returns `${FRONTEND_URL}/join?token=<raw>` once. The
-admin shares that link out of band; there is no invite list or revoke yet,
-so a lost link is replaced by creating a new invite.
+admin shares that link out of band. Because only the token hash is stored,
+the link cannot be shown again afterwards: `list_pending_invites()` returns
+pending invites (unused and unexpired, newest first) by their `invite_code`
+reference, and `revoke_invite()` stops a pending link by expiring it
+immediately (the update re-checks the pending predicate, so it races safely
+with a redeem). A lost link whose invite is still pending can be revoked
+from the list; otherwise a new invite replaces it.
 
 `AuthService.preview_invite()` hashes the incoming token, loads the invite
 with its club and department names, and derives `active`/`used`/`expired`
@@ -385,8 +425,8 @@ Invites:
 | `400`  | Supabase Auth rejected a new credential at redeem                   |
 | `401`  | The email belongs to an existing account but the password is wrong  |
 | `403`  | Invite creation by a non-admin, or by a non-member                  |
-| `404`  | The invite token matches no invite (preview or redeem)              |
-| `409`  | The redeeming user already belongs to a club                        |
+| `404`  | The invite token matches no invite (preview or redeem), or the invite id is not in this club (revoke) |
+| `409`  | The redeeming user already belongs to a club, or the invite being revoked is no longer pending |
 | `410`  | The invite has expired or was already used (redeem only)            |
 | `422`  | Invalid role/position/department/expiry combo, department outside the club, or weak redeem password |
 | `500`  | The invite insert, lookup, or redeem transaction failed             |
@@ -433,5 +473,5 @@ through the HTTP endpoint with `AuthService`/`AuthRepository`, verify invalid
 credentials and users without club accounts, reset a password with a real access
 token, verify invalid reset tokens, exercise invite preview/redeem for new and
 existing users (including wrong-password, expired, used, and already-in-a-club
-cases) and a department-leader invite, and then delete the test club and auth
+cases), list pending invites and revoke one, and a department-leader invite, and then delete the test club and auth
 users. They never run against a non-local Supabase URL.

@@ -18,6 +18,7 @@ from app.auth.models import (
     AuthenticatedUser,
     CreatedInvite,
     InviteLookup,
+    InviteSummary,
     RedeemedClub,
 )
 from app.auth.repository import AuthRepository
@@ -120,6 +121,25 @@ def make_invite_lookup(**overrides: Any) -> InviteLookup:
     return InviteLookup.model_validate(values)
 
 
+def make_invite_summary(**overrides: Any) -> InviteSummary:
+    """Build a valid pending-invite summary for fake-repository tests."""
+    now = datetime.now(UTC)
+    values: dict[str, Any] = {
+        "invite_id": uuid4(),
+        "invite_code": "ABC234XYZ789",
+        "target_role": "admin",
+        "target_position": "general_secretary",
+        "department_id": None,
+        "department_name": None,
+        "created_by_account_id": CREATOR_ACCOUNT_ID,
+        "created_by_name": "Auth Test Admin",
+        "created_at": now,
+        "expires_at": now + timedelta(days=1),
+    }
+    values.update(overrides)
+    return InviteSummary.model_validate(values)
+
+
 class FakeInviteRepository:
     """Stand-in for AuthRepository invite methods (no Supabase needed)."""
 
@@ -130,6 +150,8 @@ class FakeInviteRepository:
         authenticated: AuthenticatedUser | None = None,
         authenticate_error: Exception | None = None,
         redeem_error: Exception | None = None,
+        pending: list[InviteSummary] | None = None,
+        revoke_error: Exception | None = None,
     ) -> None:
         """Configure the invite/user this fake returns and record calls."""
         self.invite = invite or make_invite_lookup()
@@ -138,10 +160,14 @@ class FakeInviteRepository:
         )
         self.authenticate_error = authenticate_error
         self.redeem_error = redeem_error
+        self.pending = pending or []
+        self.revoke_error = revoke_error
         self.created_invites: list[tuple[str, str, CreateInviteRequest]] = []
         self.authenticate_calls = 0
         self.redeem_calls: list[tuple[str, AuthenticatedUser, str]] = []
         self.deleted_user_ids: list[str] = []
+        self.list_calls: list[str] = []
+        self.revoked: list[tuple[str, str]] = []
 
     def create_invite(
         self, club_id: str, creator_account_id: str, payload: CreateInviteRequest
@@ -168,6 +194,15 @@ class FakeInviteRepository:
         if self.authenticate_error is not None:
             raise self.authenticate_error
         return self.authenticated
+
+    def list_pending_invites(self, club_id: str) -> list[InviteSummary]:
+        self.list_calls.append(club_id)
+        return self.pending
+
+    def revoke_invite(self, club_id: str, invite_id: str) -> None:
+        self.revoked.append((club_id, invite_id))
+        if self.revoke_error is not None:
+            raise self.revoke_error
 
     def redeem_invite(
         self, invite_token: str, user: AuthenticatedUser, full_name: str
@@ -450,6 +485,43 @@ def test_preview_invite_rejects_an_unknown_token() -> None:
     assert exc_info.value.status_code == 404
 
 
+def test_list_pending_invites_service_maps_summaries() -> None:
+    summary = make_invite_summary(department_name="Media", department_id=uuid4())
+    service, fake = service_with_fake_invites(pending=[summary])
+
+    result = service.list_pending_invites(CLUB_ID)
+
+    assert fake.list_calls == [str(CLUB_ID)]
+    assert len(result) == 1
+    assert result[0].invite_id == summary.invite_id
+    assert result[0].invite_code == "ABC234XYZ789"
+    assert result[0].target_role == "admin"
+    assert result[0].target_position == "general_secretary"
+    assert result[0].department_name == "Media"
+    assert result[0].created_by_account_id == CREATOR_ACCOUNT_ID
+    assert result[0].created_by_name == "Auth Test Admin"
+    assert result[0].expires_at == summary.expires_at
+
+
+def test_revoke_invite_service_delegates_to_repository() -> None:
+    service, fake = service_with_fake_invites()
+    invite_id = uuid4()
+
+    service.revoke_invite(CLUB_ID, invite_id)
+
+    assert fake.revoked == [(str(CLUB_ID), str(invite_id))]
+
+
+@pytest.mark.parametrize("status_code", [404, 409])
+def test_revoke_invite_service_propagates_repository_errors(status_code: int) -> None:
+    service, _fake = service_with_fake_invites(revoke_error=AuthServiceError(status_code, "boom"))
+
+    with pytest.raises(AuthServiceError) as exc_info:
+        service.revoke_invite(CLUB_ID, uuid4())
+
+    assert exc_info.value.status_code == status_code
+
+
 def test_redeem_invite_joins_a_new_user() -> None:
     service, fake = service_with_fake_invites()
 
@@ -618,3 +690,5 @@ def test_invite_routes_are_exposed() -> None:
     assert "get" in paths["/auth/invites/preview/{invite_token}"]
     assert "post" in paths["/auth/invites/redeem"]
     assert "post" in paths["/clubs/{club_id}/invites"]
+    assert "get" in paths["/clubs/{club_id}/invites"]
+    assert "delete" in paths["/clubs/{club_id}/invites/{invite_id}"]

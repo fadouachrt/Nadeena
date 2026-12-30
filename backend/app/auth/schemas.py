@@ -285,6 +285,25 @@ class CreateInviteResponse(BaseModel):
     expires_at: datetime
 
 
+class InvitationListItemResponse(BaseModel):
+    """One pending invite in GET /clubs/{club_id}/invites.
+
+    The shareable link cannot be shown again (only its hash is stored);
+    `invite_code` is the reference an admin can recognize the invite by.
+    """
+
+    invite_id: UUID
+    invite_code: str
+    target_role: Role
+    target_position: ClubPosition
+    department_id: UUID | None
+    department_name: str | None
+    created_by_account_id: UUID | None
+    created_by_name: str | None
+    created_at: datetime
+    expires_at: datetime
+
+
 class InvitePreviewResponse(BaseModel):
     """What the invite landing page shows before the joiner signs up or logs in."""
 

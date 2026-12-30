@@ -75,6 +75,21 @@ class InviteLookup(BaseModel):
     used_at: datetime | None
 
 
+class InviteSummary(BaseModel):
+    """One pending invite row enriched with department and creator names."""
+
+    invite_id: UUID
+    invite_code: str
+    target_role: Role
+    target_position: ClubPosition
+    department_id: UUID | None
+    department_name: str | None
+    created_by_account_id: UUID | None
+    created_by_name: str | None
+    created_at: datetime
+    expires_at: datetime
+
+
 class AuthenticatedUser(BaseModel):
     """Result of create-or-authenticate during invite redemption.
 

@@ -285,13 +285,15 @@ export function useMembersController(): MembersController {
       ? "No members to show"
       : `Showing ${offset + 1}–${offset + members.length} of ${total} members`;
 
+  // Invitations are an Admin-only surface (the list endpoint requires
+  // Admin), so leaders do not get the tab at all.
   const tabs: MemberTab[] = [
     {
       id: "all",
       label: "All members",
       count: totalMembers ?? undefined,
     },
-    { id: "invitations", label: "Invitations" },
+    ...(isAdmin ? [{ id: "invitations" as const, label: "Invitations" }] : []),
   ];
 
   const departmentOptions: SelectOption[] = [

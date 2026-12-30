@@ -21,6 +21,7 @@ from app.auth.models import (
     CreatedClub,
     CreatedInvite,
     InviteLookup,
+    InviteSummary,
     LoginResult,
     RedeemedClub,
 )
@@ -299,6 +300,217 @@ class AuthRepository:
             )
         except (TypeError, ValueError, ValidationError) as exc:
             raise AuthServiceError(500, "Could not load the invite") from exc
+
+    def list_pending_invites(self, club_id: str) -> list[InviteSummary]:
+        """Load the club's pending invites (unused and unexpired), newest first.
+
+        Department and creator names are batch-loaded with two extra queries
+        each, so the list stays O(1) round-trips regardless of invite count.
+        The shareable link itself is never returned: only its hash is stored.
+
+        Args:
+            club_id: Club whose invites to list.
+
+        Raises:
+            AuthServiceError: 500 when the invites cannot be loaded.
+
+        Returns:
+            Pending invite summaries, newest first (at most 100).
+
+        """
+        now_iso = datetime.now(UTC).isoformat()
+        try:
+            data: object = (
+                self.db.table("club_invites")
+                .select(
+                    "id, invite_code, department_id, created_by_account_id, "
+                    "target_role, target_position, created_at, expires_at"
+                )
+                .eq("club_id", club_id)
+                .is_("used_at", "null")
+                .gt("expires_at", now_iso)
+                .order("created_at", desc=True)
+                .limit(100)
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not load the invites") from exc
+
+        rows = self._rows(data, "Could not load the invites")
+        if not rows:
+            return []
+
+        department_names = self._load_department_names(
+            club_id, {str(row["department_id"]) for row in rows if row.get("department_id")}
+        )
+        creator_names = self._load_creator_names(
+            {str(row["created_by_account_id"]) for row in rows if row.get("created_by_account_id")}
+        )
+
+        summaries: list[InviteSummary] = []
+        try:
+            for row in rows:
+                department_id = row.get("department_id")
+                creator_account_id = row.get("created_by_account_id")
+                summaries.append(
+                    InviteSummary(
+                        invite_id=UUID(str(row["id"])),
+                        invite_code=str(row["invite_code"]),
+                        target_role=row["target_role"],
+                        target_position=row["target_position"],
+                        department_id=UUID(str(department_id)) if department_id else None,
+                        department_name=(
+                            department_names.get(str(department_id)) if department_id else None
+                        ),
+                        created_by_account_id=(
+                            UUID(str(creator_account_id)) if creator_account_id else None
+                        ),
+                        created_by_name=(
+                            creator_names.get(str(creator_account_id))
+                            if creator_account_id
+                            else None
+                        ),
+                        created_at=row["created_at"],
+                        expires_at=row["expires_at"],
+                    )
+                )
+        except (TypeError, ValueError, ValidationError) as exc:
+            raise AuthServiceError(500, "Could not load the invites") from exc
+        return summaries
+
+    def revoke_invite(self, club_id: str, invite_id: str) -> None:
+        """Revoke a pending invite by expiring it immediately.
+
+        The update re-checks the pending predicate, so a redeem racing this
+        revoke either lands first (making this a 409) or loses to it (the
+        redeem then sees an expired invite). A revoked invite is
+        indistinguishable from an expired one; pending-only listings simply
+        stop showing it.
+
+        Args:
+            club_id: Club that owns the invite.
+            invite_id: Invite to revoke.
+
+        Raises:
+            AuthServiceError: 404 when no invite with this id is in the club.
+            AuthServiceError: 409 when the invite is already used or expired.
+            AuthServiceError: 500 when the revoke cannot be stored.
+
+        """
+        now = datetime.now(UTC)
+        try:
+            data: object = (
+                self.db.table("club_invites")
+                .select("id, used_at, expires_at")
+                .eq("id", invite_id)
+                .eq("club_id", club_id)
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not revoke the invite") from exc
+
+        rows = self._rows(data, "Could not revoke the invite")
+        if not rows:
+            raise AuthServiceError(404, "Invite not found")
+
+        row = rows[0]
+        try:
+            expires_at = datetime.fromisoformat(str(row["expires_at"]))
+        except ValueError as exc:
+            raise AuthServiceError(500, "Could not revoke the invite") from exc
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if row.get("used_at") is not None or expires_at <= now:
+            raise AuthServiceError(409, "Invite is no longer pending")
+
+        now_iso = now.isoformat()
+        try:
+            updated: object = (
+                self.db.table("club_invites")
+                .update({"expires_at": now_iso})
+                .eq("id", invite_id)
+                .eq("club_id", club_id)
+                .is_("used_at", "null")
+                .gt("expires_at", now_iso)
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not revoke the invite") from exc
+
+        if not self._rows(updated, "Could not revoke the invite"):
+            raise AuthServiceError(409, "Invite is no longer pending")
+
+    def _load_department_names(self, club_id: str, department_ids: set[str]) -> dict[str, str]:
+        """Map department ids in this club to their names (batch query)."""
+        if not department_ids:
+            return {}
+        try:
+            data: object = (
+                self.db.table("departments")
+                .select("id, name")
+                .eq("club_id", club_id)
+                .in_("id", sorted(department_ids))
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not load the invites") from exc
+
+        names: dict[str, str] = {}
+        for row in self._rows(data, "Could not load the invites"):
+            name = row.get("name")
+            if row.get("id") is not None and isinstance(name, str):
+                names[str(row["id"])] = name
+        return names
+
+    def _load_creator_names(self, account_ids: set[str]) -> dict[str, str]:
+        """Map creator account ids to their profile full names (batch queries)."""
+        if not account_ids:
+            return {}
+
+        try:
+            accounts_data: object = (
+                self.db.table("accounts")
+                .select("id, user_id")
+                .in_("id", sorted(account_ids))
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not load the invites") from exc
+
+        user_by_account: dict[str, str] = {}
+        for row in self._rows(accounts_data, "Could not load the invites"):
+            if row.get("id") is not None and row.get("user_id") is not None:
+                user_by_account[str(row["id"])] = str(row["user_id"])
+        if not user_by_account:
+            return {}
+
+        try:
+            users_data: object = (
+                self.db.table("users")
+                .select("id, full_name")
+                .in_("id", sorted(set(user_by_account.values())))
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not load the invites") from exc
+
+        name_by_user: dict[str, str] = {}
+        for row in self._rows(users_data, "Could not load the invites"):
+            full_name = row.get("full_name")
+            if row.get("id") is not None and isinstance(full_name, str):
+                name_by_user[str(row["id"])] = full_name
+
+        return {
+            account_id: name_by_user[user_id]
+            for account_id, user_id in user_by_account.items()
+            if user_id in name_by_user
+        }
 
     def redeem_invite(
         self, invite_token: str, user: AuthenticatedUser, full_name: str
