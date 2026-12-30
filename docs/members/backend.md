@@ -196,13 +196,20 @@ the joined date is ISO (`YYYY-MM-DD`). Missing email/department are empty.
 ### `DELETE /clubs/{club_id}/members/{member_id}`
 
 Returns `204` on success. **Admin only** — a Department Leader (or an
-account from another club) gets `403`. Deletion removes the
-`roster_members` row and is not cascading:
+account from another club) gets `403`.
 
-- A member **with a linked account** (manager) cannot be deleted this way —
-  `409 "This member has a club account. Remove the account before deleting
-the member"`. The database requires every manager to have a roster
-  record, so account removal is a separate future flow.
+- A plain roster member (no linked account) is deleted by removing the
+  `roster_members` row.
+- A manager (has a linked club account) is **permanently erased**: the
+  `roster_members` row and the linked `accounts` row are removed atomically
+  by the `remove_club_member` SQL function
+  (`supabase/migrations/012_remove_club_member.sql`), then the Supabase
+  Auth user is deleted. After this, the person can no longer log in and the
+  email can be used for a new account/invite.
+- An admin cannot delete their own account
+  (`409 "You cannot delete your own account"`).
+- The club's last admin cannot be deleted
+  (`409 "You cannot delete the club's last admin"`).
 - A member still referenced by event task assignments
   (`ON DELETE RESTRICT`) maps Postgres `23503` to
   `409 "Member is still assigned to event tasks"`.
@@ -213,13 +220,14 @@ the member"`. The database requires every manager to have a roster
 `MemberRepository` maps Supabase failures to `MemberServiceError`, and the
 router turns it into `HTTPException(status_code, detail)`:
 
-| Status | Detail                                                                          | Cause                                                                                                                                                        |
-| ------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `404`  | `Member not found`                                                              | `GET`/`DELETE` for an unknown id, another club's member, or (GET) a member outside the Leader's department                                                   |
-| `409`  | `This member has a club account. Remove the account before deleting the member` | `DELETE` of a manager                                                                                                                                        |
-| `409`  | `Member is still assigned to event tasks`                                       | Postgres `23503` restriction on delete                                                                                                                       |
-| `422`  | FastAPI validation detail                                                       | Invalid UUID, unknown `role`, bad export `format`, `limit` outside 1–100, negative `offset`, bad `search` length                                             |
-| `500`  | Operation-specific message                                                      | Supabase failure or malformed row data (`Could not list members` / `Could not load the member` / `Could not delete the member` / `Could not export members`) |
+| Status | Detail                                    | Cause                                                                                                                                                                  |
+| ------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `404`  | `Member not found`                        | `GET`/`DELETE` for an unknown id, another club's member, or (GET) a member outside the Leader's department                                                             |
+| `409`  | `You cannot delete your own account`      | `DELETE` where the target member is the signed-in admin                                                                                                                |
+| `409`  | `You cannot delete the club's last admin` | `DELETE` of the only remaining admin account in the club                                                                                                               |
+| `409`  | `Member is still assigned to event tasks` | Postgres `23503` restriction on delete                                                                                                                                 |
+| `422`  | FastAPI validation detail                 | Invalid UUID, unknown `role`, bad export `format`, `limit` outside 1–100, negative `offset`, bad `search` length                                                       |
+| `500`  | Operation-specific message                | Supabase failure or malformed row data (`Could not list members` / `Could not load the member` / `Could not delete the member` / `Could not delete the member's auth account` / `Could not export members`) |
 
 ## Database
 
@@ -234,16 +242,19 @@ from `accounts` and `departments`:
 | `departments`    | `id`, `name`                                                                      | Supplies `department_name`                                          |
 
 `joined_at` is a `DATE` returned as-is (ISO `YYYY-MM-DD`); display
-formatting is the frontend's job. No migration is needed for this feature,
-and `club_invites` is intentionally not read yet (invitations are a
-separate task).
+formatting is the frontend's job.
+
+Member removal uses `supabase/migrations/012_remove_club_member.sql`
+(`remove_club_member`) to delete a manager's roster row and account row in
+one transaction (required by the deferred manager/roster integrity
+trigger).
 
 ## Current limitations
 
-- **Delete is the only mutation**: no create/update, no invite flow, no
+- **Delete is the only mutation besides invites**: no create/update, no
   role or department assignment, no archiving (there is no status column).
-  Managers (members with accounts) cannot be deleted until an
-  account-removal flow exists.
+  Deleting a manager permanently erases their club account and Supabase
+  Auth user (it does not transfer ownership or reassign responsibilities).
 - **PDF Arabic text**: reportlab's standard fonts cannot shape Arabic, so
   non-Latin-1 characters render as `?` in PDFs (CSV is unaffected). An
   embedded Arabic font is a possible follow-up.

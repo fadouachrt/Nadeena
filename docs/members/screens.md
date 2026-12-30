@@ -14,7 +14,7 @@ task, adapted to what the backend actually offers: there is no status
 column/filter (the database has no status), no stat cards (the total
 duplicated the tab count), and the **Join requests** / **Archived** tabs
 were removed (neither exists in the backend). The **Invitations** tab is
-still a placeholder panel — invitations are a separate later task.
+shows the invitations view (invite flow is wired separately).
 
 Both roles use the same screen: Admins and Department Leaders alike see the
 sidebar entry and can open the page. A leader's list is scoped by the
@@ -235,7 +235,7 @@ server-suggested filename (from `Content-Disposition`), falling back to
   assign roles, and help every maker find their team.”, and two controls on
   the right — an **Export directory** dropdown (secondary, download icon;
   **Download CSV** / **Download PDF**, spinner while exporting) and
-  **Invite members** (primary, plus icon; log-only for now). Export uses
+  **Invite members** (primary, plus icon). Export uses
   the active search/filters and the caller's visibility scope, so a leader
   exports only their department.
 - Tabs (`role="tablist"`): **All members** (count = scoped total) and
@@ -262,16 +262,17 @@ server-suggested filename (from `Content-Disposition`), falling back to
   - The `…` menu (`MemberActionsMenu`, Admins only) currently offers one
     action: **Delete user**, which opens a confirmation dialog (member
     name, “This cannot be undone.”, Cancel / danger **Delete member**).
-    Confirming calls `DELETE …/members/{id}`; members with a club account
-    or event-task assignments are rejected by the backend (`409`) and the
-    message is shown in an error toast.
+    Confirming calls `DELETE …/members/{id}`. A manager deletion
+    permanently removes their club account and Supabase Auth user; members
+    still assigned to event tasks (or an invalid self/last-admin delete)
+    are rejected by the backend (`409`) and the message is shown in an
+    error toast.
   - Pagination strip at the card bottom: “Showing 1–7 of 128 members” and
     **Previous** / page numbers / **Next**, with page windowing (first and
     last pages plus neighbours, `…` for gaps) when there are many pages.
     Previous is disabled on page 1 and Next on the last page.
-- On the **Invitations** tab: a placeholder panel in the same card area —
-  the tab name as heading and “This section will be built in a later
-  step.”
+- On the **Invitations** tab: the invitations view for the club (pending
+  invites and invite actions, backed by the invites API).
 - Footer: the note “Only administrators can change club-wide roles and
   membership.” and a **Manage role permissions** button — enabled for
   Admins (log-only for now), `disabled` (muted by the shared button style)
@@ -469,20 +470,17 @@ interface MemberRow {
 
 ## Current limitations
 
-- **Invitations tab is a placeholder**: invitations (backend + UI) are a
-  separate later task. Join requests and Archived do not exist anywhere and
-  their tabs were removed.
-- **Log-only actions**: Invite members and Manage role permissions only
-  `console.log`. There is no invite form (the row menu's planned
-  "Send invitation link" option is deferred to the invitations task),
-  permissions screen, or member profile yet — the backend
-  `GET /{member_id}` and client's `getMember` are ready for one.
+- Join requests and Archived do not exist anywhere and have no tabs.
+- **Log-only actions**: Manage role permissions is not wired to a backend
+  flow yet. There is no permissions screen or member profile yet — the
+  backend `GET /{member_id}` and client's `getMember` are ready for one.
 - **PDF Arabic names**: the backend PDF uses standard fonts that cannot
   shape Arabic (non-Latin-1 becomes `?`); the CSV export keeps the
   original text.
-- **Delete limits**: members with a club account (managers) and members
-  assigned to event tasks cannot be deleted (`409` from the backend);
-  account removal is a separate future flow.
+- **Delete limits**: deleting a manager permanently erases their club
+  account and Supabase Auth user. Members still assigned to event tasks
+  cannot be deleted (`409`); self-delete and deleting the last admin are
+  also blocked.
 - **No summary endpoint**: there are no stat cards. The “All members” tab
   count comes from a scoped unfiltered `limit=1` list request;
   “New this month” / “Invitations pending” would need summary/invites
