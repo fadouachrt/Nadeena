@@ -10,10 +10,13 @@ Then export `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, and optionally
 `SUPABASE_URL` points at localhost; otherwise they are skipped.
 """
 
+import hashlib
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass
-from uuid import uuid4
+from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlparse
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -21,7 +24,13 @@ from supabase import Client, create_client
 
 from app.auth.errors import AuthServiceError
 from app.auth.repository import AuthRepository
-from app.auth.schemas import LoginRequest, RegisterRequest, RegisterResponse
+from app.auth.schemas import (
+    CreateInviteRequest,
+    LoginRequest,
+    RedeemInviteRequest,
+    RegisterRequest,
+    RegisterResponse,
+)
 from app.auth.service import AuthService
 from app.routers.auth import login as login_endpoint
 
@@ -73,6 +82,32 @@ def _unique_name(prefix: str) -> str:
 def _auth_service(live_supabase: LiveSupabase) -> AuthService:
     """Build the real service with the data client and the isolated auth client."""
     return AuthService(AuthRepository(live_supabase.service, live_supabase.auth))
+
+
+def _invite_token_from_url(invite_url: str) -> str:
+    """Extract the raw token from a generated invite URL."""
+    return parse_qs(urlparse(invite_url).query)["token"][0]
+
+
+def _create_invite(
+    service: AuthService,
+    registered_admin: RegisteredAdmin,
+    **overrides: object,
+) -> tuple[str, str]:
+    """Create an invite as the registered admin; return (invite_id, raw token)."""
+    values: dict[str, object] = {
+        "target_role": "admin",
+        "target_position": "general_secretary",
+        "expires_in_hours": 24,
+    }
+    values.update(overrides)
+    created = service.create_invite(
+        registered_admin.response.club_id,
+        registered_admin.response.account_id,
+        CreateInviteRequest(**values),  # type: ignore[arg-type]
+        "http://localhost:5173",
+    )
+    return str(created.invite_id), _invite_token_from_url(created.invite_url)
 
 
 @pytest.fixture
@@ -240,3 +275,283 @@ def test_forgot_password_does_not_reveal_an_unknown_email(
     service = _auth_service(live_supabase)
 
     service.forgot_password(_unique_email(), "http://localhost:5173/reset-password")
+
+
+# ---------- invites ----------
+
+
+def test_invite_preview_and_redeem_new_user_then_login(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+    invite_id, token = _create_invite(service, registered_admin)
+    invitee_email = _unique_email()
+    invitee_user_id: UUID | None = None
+
+    try:
+        # Only the token hash is stored, never the raw link token.
+        stored = (
+            live_supabase.service.table("club_invites")
+            .select("invite_token")
+            .eq("id", invite_id)
+            .execute()
+            .data
+        )
+        assert stored[0]["invite_token"] != token
+        assert stored[0]["invite_token"] == hashlib.sha256(token.encode()).hexdigest()
+
+        preview = service.preview_invite(token)
+        assert preview.status == "active"
+        assert preview.club_name == registered_admin.request.club_name
+        assert preview.target_role == "admin"
+        assert preview.target_position == "general_secretary"
+        assert preview.department_name is None
+
+        redeemed = service.redeem_invite(
+            RedeemInviteRequest(
+                invite_token=token,
+                full_name="Invitee New",
+                email=invitee_email,
+                password=TEST_PASSWORD,
+            )
+        )
+        invitee_user_id = redeemed.user_id
+
+        assert redeemed.club_id == registered_admin.response.club_id
+        assert redeemed.role == "admin"
+        assert redeemed.position == "general_secretary"
+        assert redeemed.full_name == "Invitee New"
+        assert redeemed.email == invitee_email
+
+        assert service.preview_invite(token).status == "used"
+
+        result = login_endpoint(LoginRequest(email=invitee_email, password=TEST_PASSWORD), service)
+        assert result.club_id == registered_admin.response.club_id
+        assert result.account_id == redeemed.account_id
+        assert result.role == "admin"
+        assert result.position == "general_secretary"
+        assert result.department_id is None
+    finally:
+        if invitee_user_id is not None:
+            live_supabase.service.auth.admin.delete_user(str(invitee_user_id))
+
+
+def test_invite_redeem_existing_auth_user_without_a_club(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+    auth_user_without_club: tuple[str, str],
+) -> None:
+    """An existing auth user proves ownership with their password and joins."""
+    email, password = auth_user_without_club
+    service = _auth_service(live_supabase)
+    _invite_id, token = _create_invite(service, registered_admin)
+
+    redeemed = service.redeem_invite(
+        RedeemInviteRequest(
+            invite_token=token,
+            full_name="Existing Invitee",
+            email=email,
+            password=password,
+        )
+    )
+
+    assert redeemed.club_id == registered_admin.response.club_id
+    assert redeemed.email == email
+    assert redeemed.full_name == "Existing Invitee"
+
+    result = login_endpoint(LoginRequest(email=email, password=password), service)
+    assert result.club_id == registered_admin.response.club_id
+    assert result.user_id == redeemed.user_id
+
+
+def test_invite_wrong_password_for_existing_email_does_not_consume_invite(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+    auth_user_without_club: tuple[str, str],
+) -> None:
+    email, password = auth_user_without_club
+    service = _auth_service(live_supabase)
+    _invite_id, token = _create_invite(service, registered_admin)
+
+    with pytest.raises(AuthServiceError) as error:
+        service.redeem_invite(
+            RedeemInviteRequest(
+                invite_token=token,
+                full_name="Existing Invitee",
+                email=email,
+                password="WrongPass1!",
+            )
+        )
+
+    assert error.value.status_code == 401
+    assert service.preview_invite(token).status == "active"
+
+    # The same invite still works with the correct password.
+    redeemed = service.redeem_invite(
+        RedeemInviteRequest(
+            invite_token=token,
+            full_name="Existing Invitee",
+            email=email,
+            password=password,
+        )
+    )
+    assert redeemed.club_id == registered_admin.response.club_id
+
+
+def test_invite_second_redeem_is_rejected_as_used(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+    _invite_id, token = _create_invite(service, registered_admin)
+    invitee_user_id: UUID | None = None
+
+    try:
+        redeemed = service.redeem_invite(
+            RedeemInviteRequest(
+                invite_token=token,
+                full_name="First Invitee",
+                email=_unique_email(),
+                password=TEST_PASSWORD,
+            )
+        )
+        invitee_user_id = redeemed.user_id
+
+        with pytest.raises(AuthServiceError) as error:
+            service.redeem_invite(
+                RedeemInviteRequest(
+                    invite_token=token,
+                    full_name="Second Invitee",
+                    email=_unique_email(),
+                    password=TEST_PASSWORD,
+                )
+            )
+
+        assert error.value.status_code == 410
+        assert service.preview_invite(token).status == "used"
+    finally:
+        if invitee_user_id is not None:
+            live_supabase.service.auth.admin.delete_user(str(invitee_user_id))
+
+
+def test_invite_expired_is_rejected(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+    invite_id, token = _create_invite(service, registered_admin)
+    live_supabase.service.table("club_invites").update(
+        {"expires_at": (datetime.now(UTC) - timedelta(hours=1)).isoformat()}
+    ).eq("id", invite_id).execute()
+
+    assert service.preview_invite(token).status == "expired"
+
+    with pytest.raises(AuthServiceError) as error:
+        service.redeem_invite(
+            RedeemInviteRequest(
+                invite_token=token,
+                full_name="Late Invitee",
+                email=_unique_email(),
+                password=TEST_PASSWORD,
+            )
+        )
+
+    assert error.value.status_code == 410
+
+
+def test_invite_redeem_rejects_user_already_in_a_club_without_consuming(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+    _invite_id, token = _create_invite(service, registered_admin)
+
+    # The club president redeeming their own invite already has an account.
+    with pytest.raises(AuthServiceError) as error:
+        service.redeem_invite(
+            RedeemInviteRequest(
+                invite_token=token,
+                full_name=registered_admin.request.full_name,
+                email=registered_admin.request.email,
+                password=TEST_PASSWORD,
+            )
+        )
+
+    assert error.value.status_code == 409
+    assert service.preview_invite(token).status == "active"
+
+
+def test_invite_creation_rejects_department_outside_the_club(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+
+    with pytest.raises(AuthServiceError) as error:
+        service.create_invite(
+            registered_admin.response.club_id,
+            registered_admin.response.account_id,
+            CreateInviteRequest(
+                target_role="department_leader",
+                target_position="co_manager",
+                department_id=uuid4(),
+            ),
+            "http://localhost:5173",
+        )
+
+    assert error.value.status_code == 422
+
+
+def test_invite_department_leader_joins_that_department(
+    live_supabase: LiveSupabase,
+    registered_admin: RegisteredAdmin,
+) -> None:
+    service = _auth_service(live_supabase)
+    department = (
+        live_supabase.service.table("departments")
+        .insert(
+            {
+                "club_id": str(registered_admin.response.club_id),
+                "name": _unique_name("Invite Test Department"),
+            }
+        )
+        .execute()
+        .data[0]
+    )
+    _invite_id, token = _create_invite(
+        service,
+        registered_admin,
+        target_role="department_leader",
+        target_position="co_manager",
+        department_id=UUID(str(department["id"])),
+    )
+    invitee_email = _unique_email()
+    invitee_user_id: UUID | None = None
+
+    try:
+        preview = service.preview_invite(token)
+        assert preview.department_name == department["name"]
+        assert preview.target_role == "department_leader"
+        assert preview.target_position == "co_manager"
+
+        redeemed = service.redeem_invite(
+            RedeemInviteRequest(
+                invite_token=token,
+                full_name="Department Invitee",
+                email=invitee_email,
+                password=TEST_PASSWORD,
+            )
+        )
+        invitee_user_id = redeemed.user_id
+        assert redeemed.role == "department_leader"
+        assert redeemed.position == "co_manager"
+
+        result = login_endpoint(LoginRequest(email=invitee_email, password=TEST_PASSWORD), service)
+        assert result.club_id == registered_admin.response.club_id
+        assert result.role == "department_leader"
+        assert result.position == "co_manager"
+        assert result.department_id == UUID(str(department["id"]))
+    finally:
+        if invitee_user_id is not None:
+            live_supabase.service.auth.admin.delete_user(str(invitee_user_id))

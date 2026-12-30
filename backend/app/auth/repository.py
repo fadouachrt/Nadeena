@@ -5,7 +5,10 @@ Supabase Auth calls used by password recovery. The service layer only sees
 typed results and business errors.
 """
 
+import hashlib
+import secrets
 from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
@@ -13,8 +16,15 @@ from pydantic import ValidationError
 from supabase import Client
 
 from app.auth.errors import AuthServiceError
-from app.auth.models import CreatedClub, LoginResult
-from app.auth.schemas import ClubPosition, RegisterRequest
+from app.auth.models import (
+    AuthenticatedUser,
+    CreatedClub,
+    CreatedInvite,
+    InviteLookup,
+    LoginResult,
+    RedeemedClub,
+)
+from app.auth.schemas import ClubPosition, CreateInviteRequest, RegisterRequest
 
 
 class AuthRepository:
@@ -115,6 +125,306 @@ class AuthRepository:
         """Delete the auth credential when club creation failed (best-effort)."""
         with suppress(Exception):
             self.db.auth.admin.delete_user(user_id)
+
+    def create_or_authenticate_user(self, email: str, password: str) -> AuthenticatedUser:
+        """Create the auth credential, or prove an existing one with the password.
+
+        Invite redemption accepts both brand-new invitees and people who
+        already have a Supabase Auth account (for example one left without a
+        club). Creation is attempted first; only the "email already exists"
+        outcome falls back to a password sign-in on the isolated auth
+        client, so a wrong password for an existing email never attaches
+        that identity to the invite.
+
+        Args:
+            email: Address used as the Supabase login.
+            password: Password to create with, or to prove ownership with.
+
+        Raises:
+            AuthServiceError: 401 when the email belongs to an existing
+                account and the password does not match it.
+            AuthServiceError: 400 when Supabase cannot create the user.
+
+        Returns:
+            The authenticated user and whether this call created it.
+
+        """
+        try:
+            user_id = self.create_auth_user(email, password)
+            return AuthenticatedUser(user_id=UUID(user_id), email=email, created=True)
+        except AuthServiceError as exc:
+            if exc.status_code != 409:
+                raise
+
+        try:
+            response = self.auth_db.auth.sign_in_with_password(
+                {"email": email, "password": password}
+            )
+        except Exception as exc:
+            raise AuthServiceError(401, "Invalid email or password") from exc
+
+        user = response.user
+        if user is None or user.email is None:
+            raise AuthServiceError(401, "Invalid email or password")
+        return AuthenticatedUser(user_id=UUID(str(user.id)), email=user.email, created=False)
+
+    def create_invite(
+        self, club_id: str, creator_account_id: str, payload: CreateInviteRequest
+    ) -> CreatedInvite:
+        """Insert a single-use invite and return it with the raw link token.
+
+        Only the SHA-256 hash of the token is stored; the raw token is
+        returned once so the caller can build the shareable URL. The invite
+        code is a short human-reference value, not a redeem credential.
+
+        Args:
+            club_id: Club the invitee will join.
+            creator_account_id: Admin account creating the invite.
+            payload: Target role/position, department, and lifetime.
+
+        Raises:
+            AuthServiceError: 422 when the department is not in this club.
+            AuthServiceError: 500 when the invite cannot be stored.
+
+        Returns:
+            The created invite, including the raw token for the URL.
+
+        """
+        if payload.department_id is not None:
+            self._require_department_in_club(club_id, str(payload.department_id))
+
+        expires_at = datetime.now(UTC) + timedelta(hours=payload.expires_in_hours)
+        # A generated code/token colliding with an existing row is handled
+        # by regenerating; every other failure is a plain 500.
+        for attempt in range(3):
+            invite_token = secrets.token_urlsafe(48)
+            invite_code = self._generate_invite_code()
+            try:
+                response = (
+                    self.db.table("club_invites")
+                    .insert(
+                        {
+                            "club_id": club_id,
+                            "department_id": (
+                                str(payload.department_id)
+                                if payload.department_id is not None
+                                else None
+                            ),
+                            "created_by_account_id": creator_account_id,
+                            "target_role": payload.target_role,
+                            "target_position": payload.target_position,
+                            "invite_code": invite_code,
+                            "invite_token": self._hash_invite_token(invite_token),
+                            "expires_at": expires_at.isoformat(),
+                        }
+                    )
+                    .execute()
+                )
+            except Exception as exc:
+                if attempt < 2 and self._is_unique_violation(exc):
+                    continue
+                raise AuthServiceError(500, "Could not create the invite") from exc
+
+            rows = self._rows(response.data, "Could not create the invite")
+            if not rows:
+                raise AuthServiceError(500, "Could not create the invite")
+            row = rows[0]
+            try:
+                return CreatedInvite(
+                    invite_id=UUID(str(row["id"])),
+                    club_id=UUID(str(row["club_id"])),
+                    invite_token=invite_token,
+                    invite_code=str(row["invite_code"]),
+                    target_role=row["target_role"],
+                    target_position=row["target_position"],
+                    department_id=(
+                        UUID(str(row["department_id"])) if row.get("department_id") else None
+                    ),
+                    expires_at=row["expires_at"],
+                )
+            except (TypeError, ValueError, ValidationError) as exc:
+                raise AuthServiceError(500, "Could not create the invite") from exc
+
+        raise AuthServiceError(500, "Could not create the invite")
+
+    def get_invite_by_token(self, invite_token: str) -> InviteLookup:
+        """Load an invite by its raw link token, with club/department names.
+
+        Args:
+            invite_token: Raw token from the invite URL (never stored raw).
+
+        Raises:
+            AuthServiceError: 404 when no invite matches this token.
+            AuthServiceError: 500 when the invite data cannot be loaded.
+
+        Returns:
+            The invite details needed for preview and redeem pre-checks.
+
+        """
+        try:
+            data: object = (
+                self.db.table("club_invites")
+                .select(
+                    "id, club_id, department_id, target_role, target_position, expires_at, used_at"
+                )
+                .eq("invite_token", self._hash_invite_token(invite_token))
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not load the invite") from exc
+
+        rows = self._rows(data, "Could not load the invite")
+        if not rows:
+            raise AuthServiceError(404, "Invite not found")
+
+        row = rows[0]
+        club_id = str(row["club_id"])
+        department_id = row.get("department_id")
+        try:
+            return InviteLookup(
+                invite_id=UUID(str(row["id"])),
+                club_id=UUID(club_id),
+                club_name=self._load_club_name(club_id),
+                department_id=UUID(str(department_id)) if department_id else None,
+                department_name=(
+                    self._load_department_name(club_id, str(department_id))
+                    if department_id
+                    else None
+                ),
+                target_role=row["target_role"],
+                target_position=row["target_position"],
+                expires_at=row["expires_at"],
+                used_at=row.get("used_at"),
+            )
+        except (TypeError, ValueError, ValidationError) as exc:
+            raise AuthServiceError(500, "Could not load the invite") from exc
+
+    def redeem_invite(
+        self, invite_token: str, user: AuthenticatedUser, full_name: str
+    ) -> RedeemedClub:
+        """Run the database function that joins the user via the invite.
+
+        The invite row is authoritative for club, role, position and
+        department; this call only supplies the already-authenticated user.
+
+        Args:
+            invite_token: Raw token from the invite URL (hashed here).
+            user: Auth user proven by create-or-authenticate.
+            full_name: Name to store if the user has no profile row yet.
+
+        Raises:
+            AuthServiceError: 404 when the invite does not exist.
+            AuthServiceError: 410 when the invite is expired or already used.
+            AuthServiceError: 409 when the user already belongs to a club.
+            AuthServiceError: 500 when the redeem transaction fails.
+
+        Returns:
+            The new account created by the redeem transaction.
+
+        """
+        try:
+            response = self.db.rpc(
+                "redeem_club_invite",
+                {
+                    "p_invite_token_hash": self._hash_invite_token(invite_token),
+                    "p_user_id": str(user.user_id),
+                    "p_email": user.email,
+                    "p_full_name": full_name,
+                },
+            ).execute()
+        except Exception as exc:
+            message = str(exc).upper()
+            if "INVITE_NOT_FOUND" in message:
+                raise AuthServiceError(404, "Invite not found") from exc
+            if "INVITE_EXPIRED" in message:
+                raise AuthServiceError(410, "Invite has expired") from exc
+            if "INVITE_USED" in message:
+                raise AuthServiceError(410, "Invite has already been used") from exc
+            if "USER_ALREADY_IN_CLUB" in message:
+                raise AuthServiceError(409, "User already belongs to a club") from exc
+            raise AuthServiceError(500, "Could not redeem the invite") from exc
+
+        rows_data: object = response.data
+        if not isinstance(rows_data, list) or not rows_data:
+            raise AuthServiceError(500, "Could not redeem the invite")
+
+        row_data: object = rows_data[0]
+        if not isinstance(row_data, dict):
+            raise AuthServiceError(500, "Could not redeem the invite")
+        try:
+            return RedeemedClub.model_validate(row_data)
+        except ValidationError as exc:
+            raise AuthServiceError(500, "Could not redeem the invite") from exc
+
+    def _require_department_in_club(self, club_id: str, department_id: str) -> None:
+        """Raise 422 unless the department exists in this club."""
+        try:
+            data: object = (
+                self.db.table("departments")
+                .select("id")
+                .eq("id", department_id)
+                .eq("club_id", club_id)
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not create the invite") from exc
+
+        if not self._rows(data, "Could not create the invite"):
+            raise AuthServiceError(422, "Department does not belong to this club")
+
+    def _load_club_name(self, club_id: str) -> str:
+        """Read the club name shown on the invite preview page."""
+        try:
+            data: object = self.db.table("clubs").select("name").eq("id", club_id).execute().data
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not load the invite") from exc
+
+        rows = self._rows(data, "Could not load the invite")
+        name = rows[0].get("name") if rows else None
+        if not isinstance(name, str) or not name:
+            raise AuthServiceError(500, "Could not load the invite")
+        return name
+
+    def _load_department_name(self, club_id: str, department_id: str) -> str:
+        """Read the department name shown on the invite preview page."""
+        try:
+            data: object = (
+                self.db.table("departments")
+                .select("name")
+                .eq("id", department_id)
+                .eq("club_id", club_id)
+                .execute()
+                .data
+            )
+        except Exception as exc:
+            raise AuthServiceError(500, "Could not load the invite") from exc
+
+        rows = self._rows(data, "Could not load the invite")
+        name = rows[0].get("name") if rows else None
+        if not isinstance(name, str) or not name:
+            raise AuthServiceError(500, "Could not load the invite")
+        return name
+
+    @staticmethod
+    def _hash_invite_token(invite_token: str) -> str:
+        """Hash a raw invite token for storage/lookup (SHA-256 hex, 64 chars)."""
+        return hashlib.sha256(invite_token.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _generate_invite_code() -> str:
+        """Generate a short invite reference code without confusing characters."""
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        return "".join(secrets.choice(alphabet) for _ in range(12))
+
+    @staticmethod
+    def _is_unique_violation(exc: Exception) -> bool:
+        """Whether a Supabase error looks like a unique-constraint collision."""
+        if getattr(exc, "code", None) == "23505":
+            return True
+        message = str(exc).lower()
+        return "duplicate key" in message or "unique" in message
 
     def send_password_reset_email(self, email: str, redirect_to: str) -> None:
         """Ask Supabase Auth to email a password recovery link.
