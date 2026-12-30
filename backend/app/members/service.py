@@ -180,34 +180,41 @@ class MemberService:
             raise MemberServiceError(404, "Member not found")
         return self._to_response(row)
 
-    def delete_member(self, club_id: str, member_id: str) -> None:
-        """Delete one member from the club.
+    def delete_member(self, club_id: str, member_id: str, user: CurrentUser) -> None:
+        """Permanently remove one member from the club.
 
         The caller must already be an Admin of the club (enforced by the
-        router). Members with a linked club account cannot be deleted this
-        way: the database requires every manager to have a roster record,
-        so removing an account is a separate flow.
+        router). For a plain roster member (no linked account) the roster
+        row is deleted. For a manager (linked account), the roster row and
+        the account are removed atomically and the Supabase Auth user is
+        deleted so the person is fully erased and can no longer log in.
 
         Args:
             club_id: Id of the club from the request URL.
             member_id: Id of the roster member to delete.
+            user: The authenticated admin performing the deletion.
 
         Raises:
             MemberServiceError: 404 when the member does not exist in the club.
-            MemberServiceError: 409 when the member has a club account, or
-                is still assigned to event tasks.
+            MemberServiceError: 409 when the member is still assigned to event
+                tasks, when an admin tries to delete their own account, or when
+                deleting the member would remove the club's last admin.
 
         """
         row = self.repository.get_member(club_id, member_id)
         if row is None:
             raise MemberServiceError(404, "Member not found")
+
         if row.account_id is not None:
-            raise MemberServiceError(
-                409,
-                "This member has a club account. Remove the account before deleting the member",
-            )
-        if not self.repository.delete_member(club_id, member_id):
-            raise MemberServiceError(404, "Member not found")
+            if str(row.account_id) == str(user.account_id):
+                raise MemberServiceError(409, "You cannot delete your own account")
+            if row.role == "admin" and self.repository.count_admins(club_id) <= 1:
+                raise MemberServiceError(409, "You cannot delete the club's last admin")
+
+        removed = self.repository.remove_member(club_id, member_id)
+
+        if removed.user_id is not None:
+            self.repository.delete_auth_user(str(removed.user_id))
 
     @staticmethod
     def _visible_department_id(user: CurrentUser, department_id: str | None) -> str | None:

@@ -1,5 +1,6 @@
 import { loadStoredAuth } from "../../app/session";
-import type { Member, MemberRole } from "./types";
+import type { ClubPosition, Role } from "../../app/session";
+import type { Invitation, Member, MemberRole } from "./types";
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -254,4 +255,92 @@ export async function getMember(clubId: string, memberId: string): Promise<Membe
     `/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(memberId)}`,
   );
   return toMember(row);
+}
+
+/** Body sent to POST /clubs/{club_id}/invites. */
+export interface CreateInvitePayload {
+  target_role: Role;
+  target_position: ClubPosition;
+  department_id: string | null;
+  expires_in_hours: number;
+}
+
+/** Result of POST /clubs/{club_id}/invites, including the one-time link. */
+export interface CreateInviteResponse {
+  invite_id: string;
+  club_id: string;
+  invite_url: string;
+  invite_code: string;
+  target_role: Role;
+  target_position: ClubPosition;
+  department_id: string | null;
+  expires_at: string;
+}
+
+/** Create a single-use invite link for a club (Admin only; 403 otherwise). */
+export async function createInvite(
+  clubId: string,
+  payload: CreateInvitePayload,
+): Promise<CreateInviteResponse> {
+  return request<CreateInviteResponse>(
+    `/clubs/${encodeURIComponent(clubId)}/invites`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+/** Pending invite as returned by GET /clubs/{club_id}/invites. */
+export interface InvitationRow {
+  invite_id: string;
+  invite_code: string;
+  target_role: Role;
+  target_position: ClubPosition;
+  department_id: string | null;
+  department_name: string | null;
+  created_by_account_id: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+const dateTimeFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Format an ISO date-time for the invitations tab, tolerating bad input. */
+function formatDateTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : dateTimeFormatter.format(date);
+}
+
+/** Map a backend pending invite row to its UI shape. */
+function toInvitation(row: InvitationRow): Invitation {
+  return {
+    id: row.invite_id,
+    code: row.invite_code,
+    role: POSITION_LABELS[row.target_position] ?? row.target_position,
+    department: row.department_name,
+    createdBy: row.created_by_name,
+    createdAt: formatDateTime(row.created_at),
+    expiresAt: formatDateTime(row.expires_at),
+  };
+}
+
+/** List the club's pending invites, newest first (Admin only; 403 otherwise). */
+export async function listPendingInvites(clubId: string): Promise<Invitation[]> {
+  const rows = await request<InvitationRow[]>(
+    `/clubs/${encodeURIComponent(clubId)}/invites`,
+  );
+  return rows.map(toInvitation);
+}
+
+/** Revoke a pending invite so its link stops working (Admin only; 409 when no longer pending). */
+export async function revokeInvite(clubId: string, inviteId: string): Promise<void> {
+  await request<void>(
+    `/clubs/${encodeURIComponent(clubId)}/invites/${encodeURIComponent(inviteId)}`,
+    { method: "DELETE" },
+  );
 }

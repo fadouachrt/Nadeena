@@ -37,4 +37,11 @@ export default defineRoutes([
     layout: "bare",
     component: lazy(() => import("./pages/ResetPasswordPage")),
   },
+  {
+    id: "join-club",
+    path: "/join",
+    title: "Join club",
+    layout: "bare",
+    component: lazy(() => import("./pages/JoinClubPage")),
+  },
 ]);

@@ -21,7 +21,7 @@ export interface RouteGuardProps {
   loginPath?: string;
   /** Replaces the default redirect (`navigate(loginPath)`), for example if the authentication screens are mounted elsewhere. */
   onUnauthenticated?: (loginPath: string) => void;
-  /** Path patterns accessible without signing in (Person 1's auth screens). Default: ["/login", "/register", "/forgot-password", "/reset-password"]. */
+  /** Path patterns accessible without signing in (Person 1's auth screens). Default: ["/login", "/register", "/forgot-password", "/reset-password", "/join"]. */
   publicRoutes?: readonly string[];
   /** Current language code, for translated error page texts. */
   language?: string;
@@ -31,7 +31,7 @@ export interface RouteGuardProps {
  * Shows `children` only if the account may see the current address; otherwise it shows the 404,
  * 403 or sign-in page (rules in `evaluateAccess`). Must be used inside the router.
  *
- * Public routes (Person 1's auth screens at /login, /register, /forgot-password, /reset-password)
+ * Public routes (Person 1's auth screens at /login, /register, /forgot-password, /reset-password, /join)
  * render their page components even when nobody is signed in — RouteGuard does not replace them
  * with SignInRequiredPage.
  *

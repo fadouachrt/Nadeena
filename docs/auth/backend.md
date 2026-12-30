@@ -1,21 +1,26 @@
 # Authentication — Backend
 
-The backend implements **registration, login, and password recovery**.
-Registration creates a new club and its first Admin account. Login signs an
-existing manager in and returns their club account plus Supabase tokens.
-Password recovery emails a Supabase reset link and applies the new password after
-the recovery token is validated. Invitations are not part of this scope yet.
+The backend implements **registration, login, password recovery, and club
+invites**. Registration creates a new club and its first Admin account. Login
+signs an existing manager in and returns their club account plus Supabase
+tokens. Password recovery emails a Supabase reset link and applies the new
+password after the recovery token is validated. A club Admin can create a
+single-use invite link; the invitee follows it to preview the club, then
+redeems it by creating a new account or re-entering the password of an
+existing auth account, which joins them to the club in the role the invite
+was created for.
 
 ## Where the code lives
 
 | Path                                      | Purpose                                              |
 | ----------------------------------------- | ---------------------------------------------------- |
 | `backend/app/auth/schemas.py`             | Request/response models and password rules           |
-| `backend/app/auth/models.py`              | Domain models `CreatedClub` and `LoginResult`        |
+| `backend/app/auth/models.py`              | Domain models (`CreatedClub`, `LoginResult`, invite results) |
 | `backend/app/auth/errors.py`              | `AuthServiceError`                                   |
 | `backend/app/auth/service.py`             | `AuthService` business methods                       |
 | `backend/app/auth/repository.py`          | `AuthRepository` Supabase calls                      |
-| `backend/app/routers/auth.py`             | HTTP endpoints (`/auth`)                             |
+| `backend/app/routers/auth.py`             | HTTP endpoints (`/auth`, incl. invite preview/redeem) |
+| `backend/app/routers/invites.py`          | Invite creation (`/clubs/{club_id}/invites`, Admin only) |
 | `backend/app/main.py`                     | Mounts the auth router                               |
 | `backend/backend_tests/test_auth.py`      | Simple tests that need no database                   |
 | `backend/backend_tests/test_auth_live.py` | Real local Supabase registration, login, reset tests |
@@ -136,6 +141,138 @@ Login currently assumes one club account per user:
 - no account: `403`;
 - more than one account: `409` until club selection is supported.
 
+### `POST /clubs/{club_id}/invites`
+
+Admin-only endpoint: the caller must be an Admin of the club in the URL
+(their bearer token resolves it). It creates a single-use invite for an
+existing club and returns the one-time shareable link. Listing pending
+invites and revoking them are the two endpoints below.
+
+Request body:
+
+```json
+{
+  "target_role": "admin",
+  "target_position": "general_secretary",
+  "expires_in_hours": 168
+}
+```
+
+- `target_role` is `admin` or `department_leader`; the position must match
+  the role, and `department_id` is required for department-leader targets
+  and forbidden for admin targets (matching the `club_invites` table check).
+- `expires_in_hours` defaults to `168` (7 days) and is capped at `720`
+  (30 days).
+- The link token is stored only as its SHA-256 hash; the raw token appears
+  once, inside `invite_url`. `invite_code` is a short reference value, not
+  a redeem credential.
+
+Success is `201 Created`:
+
+```json
+{
+  "invite_id": "…",
+  "club_id": "…",
+  "invite_url": "http://localhost:5173/join?token=…",
+  "invite_code": "ABC234XYZ789",
+  "target_role": "admin",
+  "target_position": "general_secretary",
+  "department_id": null,
+  "expires_at": "2026-09-01T12:00:00Z"
+}
+```
+
+### `GET /clubs/{club_id}/invites`
+
+Admin-only endpoint (same caller rule as create). Lists the club's
+**pending** invites — not yet redeemed and not expired — newest first, at
+most 100. The shareable link cannot be re-shown (only its hash is stored);
+each item is identified by its `invite_code`.
+
+Success is `200 OK`:
+
+```json
+[
+  {
+    "invite_id": "…",
+    "invite_code": "ABC234XYZ789",
+    "target_role": "department_leader",
+    "target_position": "co_manager",
+    "department_id": "…",
+    "department_name": "Media",
+    "created_by_account_id": "…",
+    "created_by_name": "Ines Berrada",
+    "created_at": "2026-08-25T12:00:00Z",
+    "expires_at": "2026-09-01T12:00:00Z"
+  }
+]
+```
+
+### `DELETE /clubs/{club_id}/invites/{invite_id}`
+
+Admin-only endpoint (same caller rule as create). Revokes a pending invite
+by expiring it immediately; its link then reads as expired and redeeming it
+fails with `410`. Revoking an invite that is already used or expired fails
+with `409`; an invite id outside this club fails with `404`.
+
+Success is `204 No Content`.
+
+### `GET /auth/invites/preview/{invite_token}`
+
+Public endpoint: no token is required. It describes the invite for the
+join landing page without consuming it. Expired and used invites still
+return `200` with their derived `status` (`active`, `used`, or `expired`);
+an unknown token returns `404`.
+
+Success is `200 OK`:
+
+```json
+{
+  "club_name": "Atlas University Club",
+  "target_role": "department_leader",
+  "target_position": "co_manager",
+  "department_name": "Media",
+  "expires_at": "2026-09-01T12:00:00Z",
+  "status": "active"
+}
+```
+
+### `POST /auth/invites/redeem`
+
+Public endpoint: no token header is required. The invite token in the body
+identifies the club and the target role; the email/password either create
+a new auth account or prove ownership of an existing one. The role,
+position, and department always come from the invite row — they are not
+redeem request fields. A user may belong to only one club, so redeeming
+while already in a club fails with `409` and does not consume the invite.
+
+Request body:
+
+```json
+{
+  "invite_token": "…",
+  "full_name": "Omar Haddad",
+  "email": "omar@university.edu",
+  "password": "StrongPass1!"
+}
+```
+
+Success is `201 Created` (no session tokens, like registration — the
+invitee logs in normally afterwards):
+
+```json
+{
+  "user_id": "…",
+  "club_id": "…",
+  "account_id": "…",
+  "roster_member_id": "…",
+  "role": "department_leader",
+  "position": "co_manager",
+  "email": "omar@university.edu",
+  "full_name": "Omar Haddad"
+}
+```
+
 ### `POST /auth/forgot-password`
 
 Public endpoint: no token is required. It asks Supabase Auth to email a recovery
@@ -205,6 +342,40 @@ registration does not leave an orphan login.
 4. loads `roster_members.department_id` for that account;
 5. returns a typed `LoginResult`.
 
+## How invites work
+
+`AuthService.create_invite()` generates a high-entropy token, stores only
+its SHA-256 hash in `club_invites.invite_token` (with a short non-secret
+`invite_code`), and returns `${FRONTEND_URL}/join?token=<raw>` once. The
+admin shares that link out of band. Because only the token hash is stored,
+the link cannot be shown again afterwards: `list_pending_invites()` returns
+pending invites (unused and unexpired, newest first) by their `invite_code`
+reference, and `revoke_invite()` stops a pending link by expiring it
+immediately (the update re-checks the pending predicate, so it races safely
+with a redeem). A lost link whose invite is still pending can be revoked
+from the list; otherwise a new invite replaces it.
+
+`AuthService.preview_invite()` hashes the incoming token, loads the invite
+with its club and department names, and derives `active`/`used`/`expired`
+from `used_at`/`expires_at`. Previewing never consumes the invite.
+
+`AuthService.redeem_invite()` runs in three steps:
+
+1. Re-validate the invite (unknown → `404`, expired/used → `410`) before
+   creating anything.
+2. `create_or_authenticate_user(...)` tries to create the Supabase Auth
+   user; only the "email already exists" outcome falls back to a password
+   sign-in on the isolated auth client, so a wrong password (`401`) never
+   attaches an existing identity to the invite.
+3. The `redeem_club_invite(...)` database function (migration `011`) runs
+   one transaction: it locks the invite row and re-checks it, rejects users
+   who already have a club account (`409`, one club per user), creates the
+   `users` profile if absent, inserts the `accounts` and linked
+   `roster_members` rows from the invite's own role/position/department,
+   and marks the invite used. If this step fails, a just-created auth user
+   is deleted again, mirroring registration; an existing user is untouched
+   and the invite stays active.
+
 ## How password recovery works
 
 `AuthService.forgot_password()` calls
@@ -246,6 +417,20 @@ Login:
 | `422`  | Request body is invalid (email or empty password) |
 | `500`  | The account/profile database lookup failed        |
 
+Invites:
+
+| Status | When                                                              |
+| ------ | ----------------------------------------------------------------- |
+| `201`  | Invite created, or redeemed and the invitee joined the club       |
+| `400`  | Supabase Auth rejected a new credential at redeem                   |
+| `401`  | The email belongs to an existing account but the password is wrong  |
+| `403`  | Invite creation by a non-admin, or by a non-member                  |
+| `404`  | The invite token matches no invite (preview or redeem), or the invite id is not in this club (revoke) |
+| `409`  | The redeeming user already belongs to a club, or the invite being revoked is no longer pending |
+| `410`  | The invite has expired or was already used (redeem only)            |
+| `422`  | Invalid role/position/department/expiry combo, department outside the club, or weak redeem password |
+| `500`  | The invite insert, lookup, or redeem transaction failed             |
+
 Password recovery:
 
 | Status | When                                                     |
@@ -286,5 +471,7 @@ python -m pytest -q
 The live tests create a real admin through `AuthService.register()`, log in
 through the HTTP endpoint with `AuthService`/`AuthRepository`, verify invalid
 credentials and users without club accounts, reset a password with a real access
-token, verify invalid reset tokens, and then delete the test club and auth user.
-They never run against a non-local Supabase URL.
+token, verify invalid reset tokens, exercise invite preview/redeem for new and
+existing users (including wrong-password, expired, used, and already-in-a-club
+cases), list pending invites and revoke one, and a department-leader invite, and then delete the test club and auth
+users. They never run against a non-local Supabase URL.

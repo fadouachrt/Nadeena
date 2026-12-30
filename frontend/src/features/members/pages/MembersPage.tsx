@@ -1,10 +1,17 @@
 import { Button, Modal } from "../../../shared/ui";
+import { InviteMemberDialog } from "../components/InviteMemberDialog";
+import { useInvitationsController } from "../controllers/useInvitationsController";
+import { useInviteMemberController } from "../controllers/useInviteMemberController";
 import { useMembersController } from "../controllers/useMembersController";
 import { MembersView } from "../views/MembersView";
 
-/** Members page container: connects the controller to the view and the delete dialog. */
+/** Members page container: connects the controller to the view and the dialogs. */
 export function MembersPage() {
   const controller = useMembersController();
+  const inviteController = useInviteMemberController(controller.departments);
+  const invitationsController = useInvitationsController(
+    controller.activeTabId === "invitations",
+  );
 
   return (
     <>
@@ -26,6 +33,9 @@ export function MembersPage() {
         loading={controller.loading}
         error={controller.error}
         isExporting={controller.isExporting}
+        invitations={invitationsController.invitations}
+        invitationsLoading={invitationsController.loading}
+        invitationsError={invitationsController.error}
         onQueryChange={controller.handleQueryChange}
         onDepartmentFilterChange={controller.handleDepartmentFilterChange}
         onRoleFilterChange={controller.handleRoleFilterChange}
@@ -34,7 +44,9 @@ export function MembersPage() {
         onRetry={controller.handleRetry}
         onDeleteMember={controller.handleDeleteMember}
         onExport={controller.handleExport}
-        onInviteMembers={controller.handleInviteMembers}
+        onRetryInvitations={invitationsController.handleRetry}
+        onRevokeInvitation={invitationsController.handleRevoke}
+        onInviteMembers={inviteController.handleOpen}
         onManageRolePermissions={controller.handleManageRolePermissions}
       />
 
@@ -71,6 +83,56 @@ export function MembersPage() {
           account or event-task assignments cannot be deleted.
         </p>
       </Modal>
+
+      <Modal
+        open={invitationsController.revokingInvitation !== null}
+        onClose={invitationsController.handleCloseRevoke}
+        title="Revoke invitation"
+        description="This cannot be undone."
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={invitationsController.handleCloseRevoke}
+              disabled={invitationsController.isRevoking}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={invitationsController.isRevoking}
+              onClick={invitationsController.handleConfirmRevoke}
+            >
+              Revoke invitation
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ui-text">
+          Revoke invitation{" "}
+          <span className="font-semibold">
+            {invitationsController.revokingInvitation?.code}
+          </span>{" "}
+          ({invitationsController.revokingInvitation?.role})?
+        </p>
+        <p className="mt-2 text-sm text-ui-text-muted">
+          Its link will stop working immediately. The invitee will need a new
+          link to join the club.
+        </p>
+      </Modal>
+
+      <InviteMemberDialog
+        open={inviteController.open}
+        values={inviteController.values}
+        errors={inviteController.errors}
+        formError={inviteController.formError}
+        departments={controller.departments}
+        isSubmitting={inviteController.isSubmitting}
+        createdInvite={inviteController.createdInvite}
+        onFieldChange={inviteController.handleFieldChange}
+        onSubmit={inviteController.handleSubmit}
+        onClose={inviteController.handleClose}
+      />
     </>
   );
 }

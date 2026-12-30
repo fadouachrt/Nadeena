@@ -18,20 +18,20 @@ and an HTTP router. Authentication/permission dependencies live in
 
 ## Where the code lives
 
-| Path                                        | Purpose                                                      |
-| ------------------------------------------- | ------------------------------------------------------------ |
-| `backend/app/members/schemas.py`            | `MemberResponse`, `MemberListResponse`                       |
-| `backend/app/members/models.py`             | Validated `MemberRecord` (enriched roster row)               |
-| `backend/app/members/errors.py`             | `MemberServiceError`                                         |
-| `backend/app/members/repository.py`         | `MemberRepository` Supabase queries and error mapping        |
-| `backend/app/members/exporter.py`           | CSV/PDF builders for the export endpoint                     |
-| `backend/app/members/service.py`            | `MemberService` visibility/slicing rules and response mapping |
-| `backend/app/routers/members.py`            | HTTP endpoints (`/clubs/{club_id}/members`)                  |
-| `backend/app/auth/utils.py`                 | `SupabaseBearer`, `get_current_user`, `get_auth_db`          |
-| `backend/app/auth/permissions.py`           | `require_club_member`                                        |
-| `backend/app/shared.py`                     | Shared service-role `get_db()`                               |
-| `backend/app/main.py`                       | Mounts the members router                                    |
-| `backend/backend_tests/test_members.py`     | Schemas, service scoping/slicing, router, permissions, OpenAPI |
+| Path                                    | Purpose                                                        |
+| --------------------------------------- | -------------------------------------------------------------- |
+| `backend/app/members/schemas.py`        | `MemberResponse`, `MemberListResponse`                         |
+| `backend/app/members/models.py`         | Validated `MemberRecord` (enriched roster row)                 |
+| `backend/app/members/errors.py`         | `MemberServiceError`                                           |
+| `backend/app/members/repository.py`     | `MemberRepository` Supabase queries and error mapping          |
+| `backend/app/members/exporter.py`       | CSV/PDF builders for the export endpoint                       |
+| `backend/app/members/service.py`        | `MemberService` visibility/slicing rules and response mapping  |
+| `backend/app/routers/members.py`        | HTTP endpoints (`/clubs/{club_id}/members`)                    |
+| `backend/app/auth/utils.py`             | `SupabaseBearer`, `get_current_user`, `get_auth_db`            |
+| `backend/app/auth/permissions.py`       | `require_club_member`                                          |
+| `backend/app/shared.py`                 | Shared service-role `get_db()`                                 |
+| `backend/app/main.py`                   | Mounts the members router                                      |
+| `backend/backend_tests/test_members.py` | Schemas, service scoping/slicing, router, permissions, OpenAPI |
 
 ## Layers
 
@@ -57,7 +57,7 @@ There is no `backend/app/members/deps.py`: auth context comes from
 `app.auth.utils.get_current_user()` and the club check from
 `app.auth.permissions.require_club_member`. The leader scoping itself is a
 service rule, not a permission helper, because the list endpoint must
-*silently restrict* results instead of rejecting the request.
+_silently restrict_ results instead of rejecting the request.
 
 ## Authentication and authorization
 
@@ -80,29 +80,29 @@ router raises `403 "Only club admins can manage membership"` otherwise —
 `require_admin`'s message is departments-specific, so members checks the
 role locally):
 
-| Caller                              | List / summary counts                    | `GET /{member_id}`                                  |
-| ----------------------------------- | ------------------------------------------ | --------------------------------------------------- |
-| Admin of the club                   | Every member of the club; optional `department_id` filter applies | Any member of the club |
-| Department Leader                   | Only members whose `department_id` is their own — a requested `department_id` for another department is overridden, never widens the scope | Own department's members only; anyone else is `404` |
-| Department Leader with no department | Empty list (`total: 0`)                   | `404` for every id                                  |
+| Caller                               | List / summary counts                                                                                                                      | `GET /{member_id}`                                  |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| Admin of the club                    | Every member of the club; optional `department_id` filter applies                                                                          | Any member of the club                              |
+| Department Leader                    | Only members whose `department_id` is their own — a requested `department_id` for another department is overridden, never widens the scope | Own department's members only; anyone else is `404` |
+| Department Leader with no department | Empty list (`total: 0`)                                                                                                                    | `404` for every id                                  |
 
-| Status | When                                                           |
-| ------ | -------------------------------------------------------------- |
-| `401`  | Authorization header missing, invalid, or expired              |
-| `403`  | Account is not a member of `club_id`, or a non-Admin calling `DELETE` |
-| `404`  | Member does not exist in the club, or is outside the Leader's department |
+| Status | When                                                                       |
+| ------ | -------------------------------------------------------------------------- |
+| `401`  | Authorization header missing, invalid, or expired                          |
+| `403`  | Account is not a member of `club_id`, or a non-Admin calling `DELETE`      |
+| `404`  | Member does not exist in the club, or is outside the Leader's department   |
 | `409`  | `DELETE` of a member with a club account, or still assigned to event tasks |
-| `422`  | Invalid `club_id`/`member_id` UUID, `role`, `limit`, or `offset` |
+| `422`  | Invalid `club_id`/`member_id` UUID, `role`, `limit`, or `offset`           |
 
 ## Endpoints
 
 Base path: `/clubs/{club_id}/members`.
 
-| Method | Path              | Status | Purpose                                          |
-| ------ | ----------------- | ------ | ------------------------------------------------ |
-| `GET`  | `""`              | `200`  | List visible members, sliced by `limit`/`offset` |
-| `GET`  | `/{member_id}`    | `200`  | Load one visible member                          |
-| `GET`  | `/export`         | `200`  | Download visible members as CSV or PDF           |
+| Method   | Path           | Status | Purpose                                          |
+| -------- | -------------- | ------ | ------------------------------------------------ |
+| `GET`    | `""`           | `200`  | List visible members, sliced by `limit`/`offset` |
+| `GET`    | `/{member_id}` | `200`  | Load one visible member                          |
+| `GET`    | `/export`      | `200`  | Download visible members as CSV or PDF           |
 | `DELETE` | `/{member_id}` | `204`  | Delete a member (Admin only)                     |
 
 Every operation is documented and secured with `SupabaseBearer` in
@@ -112,13 +112,13 @@ Every operation is documented and secured with `SupabaseBearer` in
 
 Optional query parameters (combinable):
 
-| Name            | Type             | Notes                                                                 |
-| --------------- | ---------------- | --------------------------------------------------------------------- |
-| `search`        | `string \| null` | 1–150 characters; matches `full_name` **or** `email` (`ILIKE %term%`) |
+| Name            | Type             | Notes                                                                             |
+| --------------- | ---------------- | --------------------------------------------------------------------------------- |
+| `search`        | `string \| null` | 1–150 characters; matches `full_name` **or** `email` (`ILIKE %term%`)             |
 | `department_id` | `UUID \| null`   | Restrict to one department (Admins; Leaders are always force-scoped to their own) |
-| `role`          | `string \| null` | Effective role: `admin`, `department_leader`, or `member`           |
-| `limit`         | `int`            | Page size, 1–100, default `20`                                      |
-| `offset`        | `int`            | Rows to skip, ≥ 0, default `0`                                      |
+| `role`          | `string \| null` | Effective role: `admin`, `department_leader`, or `member`                         |
+| `limit`         | `int`            | Page size, 1–100, default `20`                                                    |
+| `offset`        | `int`            | Rows to skip, ≥ 0, default `0`                                                    |
 
 - Ordering is by `full_name`, so offset slicing is stable across pages.
 - The repository runs the same filters as a `count="exact"` query for
@@ -175,9 +175,9 @@ Downloads **all** members matching the visibility scope and filters
 the list, but no `limit`/`offset`), ordered by name. Members are fetched
 in internal chunks of 500 rows.
 
-| Name     | Type             | Notes                                          |
-| -------- | ---------------- | ---------------------------------------------- |
-| `format` | `csv \| pdf`     | Output format, default `csv`; anything else is `422` |
+| Name     | Type         | Notes                                                |
+| -------- | ------------ | ---------------------------------------------------- |
+| `format` | `csv \| pdf` | Output format, default `csv`; anything else is `422` |
 
 Columns (both formats): **Name, Email, Department, Role, Joined** — the
 role is the display label (position when known, else effective role) and
@@ -196,13 +196,20 @@ the joined date is ISO (`YYYY-MM-DD`). Missing email/department are empty.
 ### `DELETE /clubs/{club_id}/members/{member_id}`
 
 Returns `204` on success. **Admin only** — a Department Leader (or an
-account from another club) gets `403`. Deletion removes the
-`roster_members` row and is not cascading:
+account from another club) gets `403`.
 
-- A member **with a linked account** (manager) cannot be deleted this way —
-  `409 "This member has a club account. Remove the account before deleting
-  the member"`. The database requires every manager to have a roster
-  record, so account removal is a separate future flow.
+- A plain roster member (no linked account) is deleted by removing the
+  `roster_members` row.
+- A manager (has a linked club account) is **permanently erased**: the
+  `roster_members` row and the linked `accounts` row are removed atomically
+  by the `remove_club_member` SQL function
+  (`supabase/migrations/012_remove_club_member.sql`), then the Supabase
+  Auth user is deleted. After this, the person can no longer log in and the
+  email can be used for a new account/invite.
+- An admin cannot delete their own account
+  (`409 "You cannot delete your own account"`).
+- The club's last admin cannot be deleted
+  (`409 "You cannot delete the club's last admin"`).
 - A member still referenced by event task assignments
   (`ON DELETE RESTRICT`) maps Postgres `23503` to
   `409 "Member is still assigned to event tasks"`.
@@ -213,13 +220,14 @@ account from another club) gets `403`. Deletion removes the
 `MemberRepository` maps Supabase failures to `MemberServiceError`, and the
 router turns it into `HTTPException(status_code, detail)`:
 
-| Status | Detail                  | Cause                                                        |
-| ------ | ----------------------- | ------------------------------------------------------------ |
-| `404`  | `Member not found`      | `GET`/`DELETE` for an unknown id, another club's member, or (GET) a member outside the Leader's department |
-| `409`  | `This member has a club account. Remove the account before deleting the member` | `DELETE` of a manager |
-| `409`  | `Member is still assigned to event tasks` | Postgres `23503` restriction on delete |
-| `422`  | FastAPI validation detail | Invalid UUID, unknown `role`, bad export `format`, `limit` outside 1–100, negative `offset`, bad `search` length |
-| `500`  | Operation-specific message | Supabase failure or malformed row data (`Could not list members` / `Could not load the member` / `Could not delete the member` / `Could not export members`) |
+| Status | Detail                                    | Cause                                                                                                                                                                  |
+| ------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `404`  | `Member not found`                        | `GET`/`DELETE` for an unknown id, another club's member, or (GET) a member outside the Leader's department                                                             |
+| `409`  | `You cannot delete your own account`      | `DELETE` where the target member is the signed-in admin                                                                                                                |
+| `409`  | `You cannot delete the club's last admin` | `DELETE` of the only remaining admin account in the club                                                                                                               |
+| `409`  | `Member is still assigned to event tasks` | Postgres `23503` restriction on delete                                                                                                                                 |
+| `422`  | FastAPI validation detail                 | Invalid UUID, unknown `role`, bad export `format`, `limit` outside 1–100, negative `offset`, bad `search` length                                                       |
+| `500`  | Operation-specific message                | Supabase failure or malformed row data (`Could not list members` / `Could not load the member` / `Could not delete the member` / `Could not delete the member's auth account` / `Could not export members`) |
 
 ## Database
 
@@ -227,23 +235,26 @@ The feature reads `roster_members` from
 `supabase/migrations/003_create_users_accounts_and_roster.sql`, enriched
 from `accounts` and `departments`:
 
-| Table            | Columns used                                                        | Notes |
-| ---------------- | ------------------------------------------------------------------- | ----- |
+| Table            | Columns used                                                                      | Notes                                                               |
+| ---------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `roster_members` | `id`, `club_id`, `department_id`, `account_id`, `full_name`, `email`, `joined_at` | The member rows. `department_id`/`account_id`/`email` may be `null` |
-| `accounts`       | `id`, `club_id`, `role`, `position`                                | Only managers have accounts; supplies the effective role/position |
-| `departments`    | `id`, `name`                                                       | Supplies `department_name` |
+| `accounts`       | `id`, `club_id`, `role`, `position`                                               | Only managers have accounts; supplies the effective role/position   |
+| `departments`    | `id`, `name`                                                                      | Supplies `department_name`                                          |
 
 `joined_at` is a `DATE` returned as-is (ISO `YYYY-MM-DD`); display
-formatting is the frontend's job. No migration is needed for this feature,
-and `club_invites` is intentionally not read yet (invitations are a
-separate task).
+formatting is the frontend's job.
+
+Member removal uses `supabase/migrations/012_remove_club_member.sql`
+(`remove_club_member`) to delete a manager's roster row and account row in
+one transaction (required by the deferred manager/roster integrity
+trigger).
 
 ## Current limitations
 
-- **Delete is the only mutation**: no create/update, no invite flow, no
+- **Delete is the only mutation besides invites**: no create/update, no
   role or department assignment, no archiving (there is no status column).
-  Managers (members with accounts) cannot be deleted until an
-  account-removal flow exists.
+  Deleting a manager permanently erases their club account and Supabase
+  Auth user (it does not transfer ownership or reassign responsibilities).
 - **PDF Arabic text**: reportlab's standard fonts cannot shape Arabic, so
   non-Latin-1 characters render as `?` in PDFs (CSV is unaffected). An
   embedded Arabic font is a possible follow-up.

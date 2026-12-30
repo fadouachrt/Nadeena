@@ -2,10 +2,11 @@ import { Button, Input, Select } from "../../../shared/ui";
 import type { SelectOption } from "../../../shared/ui";
 import type { MemberExportFormat } from "../api";
 import { ExportMenu } from "../components/ExportMenu";
+import { InvitationListRow, InvitationTable } from "../components/InvitationTable";
 import { MemberListRow } from "../components/MemberListRow";
 import { MemberTable } from "../components/MemberTable";
 import { MembersPagination } from "../components/MembersPagination";
-import type { Member, MemberTab, MemberTabId } from "../types";
+import type { Invitation, Member, MemberTab, MemberTabId } from "../types";
 
 export interface MembersViewProps {
   members: readonly Member[];
@@ -25,6 +26,9 @@ export interface MembersViewProps {
   loading: boolean;
   error: string;
   isExporting: boolean;
+  invitations: readonly Invitation[];
+  invitationsLoading: boolean;
+  invitationsError: string;
   onQueryChange: (value: string) => void;
   onDepartmentFilterChange: (value: string) => void;
   onRoleFilterChange: (value: string) => void;
@@ -33,6 +37,8 @@ export interface MembersViewProps {
   onRetry: () => void;
   onDeleteMember: (member: Member) => void;
   onExport: (format: MemberExportFormat) => void;
+  onRetryInvitations: () => void;
+  onRevokeInvitation: (invitation: Invitation) => void;
   onInviteMembers: () => void;
   onManageRolePermissions: () => void;
 }
@@ -89,6 +95,9 @@ export function MembersView({
   loading,
   error,
   isExporting,
+  invitations,
+  invitationsLoading,
+  invitationsError,
   onQueryChange,
   onDepartmentFilterChange,
   onRoleFilterChange,
@@ -97,6 +106,8 @@ export function MembersView({
   onRetry,
   onDeleteMember,
   onExport,
+  onRetryInvitations,
+  onRevokeInvitation,
   onInviteMembers,
   onManageRolePermissions,
 }: MembersViewProps) {
@@ -119,12 +130,14 @@ export function MembersView({
 
         <div className="flex flex-col gap-2 sm:shrink-0 sm:flex-row">
           <ExportMenu exporting={isExporting} onExport={onExport} />
-          <Button onClick={onInviteMembers} className="w-full shadow-ui-sm sm:w-auto">
-            <span className="inline-flex items-center justify-center gap-2">
-              <PlusIcon />
-              Invite members
-            </span>
-          </Button>
+          {canManageMembers && (
+            <Button onClick={onInviteMembers} className="w-full shadow-ui-sm sm:w-auto">
+              <span className="inline-flex items-center justify-center gap-2">
+                <PlusIcon />
+                Invite members
+              </span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -266,11 +279,56 @@ export function MembersView({
           </div>
         ) : (
           <div role="tabpanel" aria-label={activeTab.label}>
-            <section className="mt-4 rounded-ui-lg border border-ui-border bg-ui-surface px-6 py-16 text-center shadow-ui-sm">
-              <h2 className="text-xl font-bold text-ui-text">{activeTab.label}</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm text-ui-text-muted">
-                This section will be built in a later step.
-              </p>
+            <section
+              aria-label="Pending invitations"
+              className="mt-4 overflow-hidden rounded-ui-lg border border-ui-border bg-ui-surface shadow-ui-sm"
+            >
+              {invitationsError ? (
+                <div className="px-6 py-12 text-center">
+                  <h2 className="text-xl font-bold text-ui-text">
+                    Could not load invitations
+                  </h2>
+                  <p role="alert" className="mx-auto mt-2 max-w-md text-sm text-ui-text-muted">
+                    {invitationsError}
+                  </p>
+                  <div className="mt-6 flex justify-center">
+                    <Button onClick={onRetryInvitations}>Try again</Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="hidden md:block">
+                    <InvitationTable
+                      invitations={invitations}
+                      loading={invitationsLoading}
+                      onRevokeInvitation={onRevokeInvitation}
+                    />
+                  </div>
+
+                  {invitationsLoading ? (
+                    <p
+                      role="status"
+                      className="px-4 py-10 text-center text-sm text-ui-text-muted md:hidden"
+                    >
+                      Loading invitations…
+                    </p>
+                  ) : invitations.length === 0 ? (
+                    <p className="px-4 py-10 text-center text-sm text-ui-text-muted md:hidden">
+                      No pending invitations.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-ui-border md:hidden">
+                      {invitations.map((invitation) => (
+                        <InvitationListRow
+                          key={invitation.id}
+                          invitation={invitation}
+                          onRevokeInvitation={onRevokeInvitation}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
             </section>
           </div>
         )}

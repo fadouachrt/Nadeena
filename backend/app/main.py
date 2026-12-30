@@ -8,13 +8,14 @@ from fastapi.middleware.cors import CORSMiddleware
 # Make sure .env file exists, it loads variables here
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-from app.routers import (  # noqa: E402 - load_dotenv above must run first
+from app.routers import (
     auth,
     departments,
     event_lifecycle,
     event_tasks,
     events,
     finance,
+    invites,
     members,
 )
 
@@ -32,6 +33,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth.router)
+app.include_router(invites.router)
 app.include_router(departments.router)
 app.include_router(events.router)
 app.include_router(event_lifecycle.router)

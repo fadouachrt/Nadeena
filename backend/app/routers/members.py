@@ -119,11 +119,15 @@ def delete_member(
     user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[MemberService, Depends(get_member_service)],
 ) -> None:
-    """Delete a member from the club (Admin only)."""
+    """Permanently delete a member from the club (Admin only).
+
+    For managers with a linked club account, this also removes their account
+    and deletes their Supabase Auth user so they can no longer log in.
+    """
     require_club_member(club_id, user)
     if user.role != "admin":
         raise HTTPException(403, "Only club admins can manage membership")
     try:
-        service.delete_member(str(club_id), str(member_id))
+        service.delete_member(str(club_id), str(member_id), user)
     except MemberServiceError as exc:
         _raise_http_error(exc)

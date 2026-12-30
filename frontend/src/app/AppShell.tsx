@@ -41,13 +41,13 @@ export interface AppShellProps {
   onUnauthenticated?: (loginPath: string) => void;
   /**
    * Path patterns accessible without signing in (Person 1's auth screens).
-   * Default: ["/login", "/register", "/forgot-password", "/reset-password"].
+   * Default: ["/login", "/register", "/forgot-password", "/reset-password", "/join"].
    */
   publicRoutes?: readonly string[];
 }
 
 /** Default public routes: Person 1's authentication screens. */
-export const DEFAULT_PUBLIC_ROUTES: readonly string[] = ["/login", "/register", "/forgot-password", "/reset-password"];
+export const DEFAULT_PUBLIC_ROUTES: readonly string[] = ["/login", "/register", "/forgot-password", "/reset-password", "/join"];
 
 /**
  * The application shell: router + route guard + role-aware menu + layout + current page.

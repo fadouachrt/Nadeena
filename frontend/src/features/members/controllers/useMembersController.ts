@@ -17,6 +17,8 @@ export interface MembersController {
   departmentFilter: string;
   roleFilter: string;
   departmentOptions: SelectOption[];
+  /** Departments of the club (Admins only), for the invite dialog select. */
+  departments: Department[];
   roleOptions: SelectOption[];
   showDepartmentFilter: boolean;
   canManageMembers: boolean;
@@ -39,7 +41,6 @@ export interface MembersController {
   handleCloseDelete: () => void;
   handleConfirmDelete: () => void;
   handleExport: (format: MemberExportFormat) => void;
-  handleInviteMembers: () => void;
   handleManageRolePermissions: () => void;
 }
 
@@ -65,8 +66,9 @@ const ROLE_OPTIONS: readonly SelectOption[] = [
  * leaders do not get a department filter at all. Membership management
  * (row delete menu, role-permissions button) is Admin-only in the UI and
  * on the server. Export downloads the currently filtered, visible members
- * from the backend; invite/permissions have no backend yet and only log
- * for now.
+ * from the backend; role permissions still has no backend and only logs
+ * for now. Inviting lives in `useInviteMemberController` (UI + stubbed
+ * create for now), driven from the members page.
  */
 export function useMembersController(): MembersController {
   const { user } = useAuth();
@@ -238,10 +240,6 @@ export function useMembersController(): MembersController {
     }
   }
 
-  function handleInviteMembers() {
-    console.log("[members] invite members clicked");
-  }
-
   function handleManageRolePermissions() {
     console.log("[members] manage role permissions clicked");
   }
@@ -287,13 +285,15 @@ export function useMembersController(): MembersController {
       ? "No members to show"
       : `Showing ${offset + 1}–${offset + members.length} of ${total} members`;
 
+  // Invitations are an Admin-only surface (the list endpoint requires
+  // Admin), so leaders do not get the tab at all.
   const tabs: MemberTab[] = [
     {
       id: "all",
       label: "All members",
       count: totalMembers ?? undefined,
     },
-    { id: "invitations", label: "Invitations" },
+    ...(isAdmin ? [{ id: "invitations" as const, label: "Invitations" }] : []),
   ];
 
   const departmentOptions: SelectOption[] = [
@@ -312,6 +312,7 @@ export function useMembersController(): MembersController {
     departmentFilter,
     roleFilter,
     departmentOptions,
+    departments,
     roleOptions: [...ROLE_OPTIONS],
     showDepartmentFilter: isAdmin,
     canManageMembers: isAdmin,
@@ -334,7 +335,6 @@ export function useMembersController(): MembersController {
     handleCloseDelete,
     handleConfirmDelete,
     handleExport,
-    handleInviteMembers,
     handleManageRolePermissions,
   };
 }

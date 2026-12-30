@@ -16,9 +16,12 @@ from app.auth.errors import AuthServiceError
 from app.auth.repository import AuthRepository
 from app.auth.schemas import (
     ForgotPasswordRequest,
+    InvitePreviewResponse,
     LoginRequest,
     LoginResponse,
     MessageResponse,
+    RedeemInviteRequest,
+    RedeemInviteResponse,
     RegisterRequest,
     RegisterResponse,
     ResetPasswordRequest,
@@ -65,13 +68,43 @@ def login(
     body: LoginRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> LoginResponse:
-    """Sign in an existing manager and return their club account.
-
-    The caller does not need a token: this is the public entry point used by the
-    login screen.
-    """
+    """Sign in an existing manager and return their club account."""
     try:
         return service.login(body)
+    except AuthServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.get("/invites/preview/{invite_token}", response_model=InvitePreviewResponse)
+def preview_invite(
+    invite_token: str,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> InvitePreviewResponse:
+    """Describe an invite for the join landing page.
+
+    The caller does not need a token. Previewing never consumes the invite;
+    expired and used invites still return 200 with their derived status so
+    the page can explain what happened.
+    """
+    try:
+        return service.preview_invite(invite_token)
+    except AuthServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+@router.post("/invites/redeem", response_model=RedeemInviteResponse, status_code=201)
+def redeem_invite(
+    body: RedeemInviteRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> RedeemInviteResponse:
+    """Join the invite's club, creating the account if needed.
+
+    The caller does not need a token header: the invite token in the body
+    identifies the club and target role, and the email/password either
+    create a new auth account or prove an existing one.
+    """
+    try:
+        return service.redeem_invite(body)
     except AuthServiceError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
